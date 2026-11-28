@@ -1,0 +1,15 @@
+"name": "HungrySturdy Nuvio Repo",
+  "version": "1.0.0",
+  "scrapers": [
+    {
+      "id": "sflix",
+      "name": "Sflix",
+      "description": "Movies, Series & Anime from Sflix",
+      "version": "1.0.0",
+      "author": "techmind09",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/sflix.js",
+      "enabled": true,
+      "logo": "https://raw.githubusercontent.com/techmind09/hungrysturdy/refs/heads/main/246481509.png",
+      "contentLanguage": ["en", "hi"]
+    },
