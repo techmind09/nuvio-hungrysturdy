@@ -1,0 +1,13 @@
+{
+      "id": "prmovies",
+      "name": "Prmovies",
+      "description": "Bollywood, Hollywood & Dual Audio Movies",
+      "version": "1.0.0",
+      "author": "techmind09",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/prmovies.js",
+      "enabled": true,
+      "contentLanguage": ["hi", "en"]
+    }
+  ]
+}
