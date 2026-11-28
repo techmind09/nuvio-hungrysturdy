@@ -77,7 +77,7 @@ async function fetchSingleUrl(targetUrl, referer = null) {
     if (referer) headers.Referer = referer;
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
+    const timeout = setTimeout(() => controller.abort(), 5000);
 
     const res = await fetch(targetUrl, {
       method: "GET",
@@ -232,7 +232,6 @@ async function resolveEpisodeUrl(seriesUrl, seasonNum, episodeNum) {
   return matchedUrl || seriesUrl;
 }
 
-// Stremio stream object builder (custom headers ke saath)
 function buildStremioStream(label, m3u8Url, referer) {
   return {
     name: "Prmovies",
@@ -374,6 +373,33 @@ app.get("/manifest.json", (req, res) => {
   res.json(MANIFEST);
 });
 
+// Debug route: Mirrors aur Cloudflare status check karne ke liye
+app.get("/debug", async (req, res) => {
+  const q = req.query.q || "jawan";
+  const report = {};
+
+  for (const domain of MIRROR_DOMAINS) {
+    try {
+      const controller = new AbortController();
+      const t = setTimeout(() => controller.abort(), 4000);
+      const r = await fetch(`${domain}/?s=${encodeURIComponent(q)}`, {
+        headers: BROWSER_HEADERS,
+        signal: controller.signal,
+      });
+      clearTimeout(t);
+      const text = await r.text();
+      report[domain] = {
+        status: r.status,
+        isCloudflare: /cloudflare|just a moment|cf-browser-verification/i.test(text),
+        itemsFound: (text.match(/ml-item/g) || []).length,
+      };
+    } catch (e) {
+      report[domain] = { error: e.message };
+    }
+  }
+  res.json(report);
+});
+
 app.get("/stream/:type/:id.json", async (req, res) => {
   try {
     const { type, id } = req.params;
@@ -419,3 +445,4 @@ if (require.main === module) {
 
 // Vercel ke liye
 module.exports = app;
+
