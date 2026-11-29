@@ -22,9 +22,6 @@ const http = axios.create({
   validateStatus: (s) => s >= 200 && s < 400,
 });
 
-// ==========================================
-// Helpers
-// ==========================================
 function getOrigin(targetUrl, fallback = "") {
   try {
     const u = new URL(targetUrl);
@@ -62,7 +59,6 @@ function isIgnoredUrl(url = "") {
   );
 }
 
-// Dean Edwards Packer (JsUnpacker equivalent)
 function unpackJs(source = "") {
   try {
     const match = source.match(
@@ -88,13 +84,7 @@ function unpackJs(source = "") {
 }
 
 function mkLink(source, label, url, headers = {}, subtitles = []) {
-  return {
-    source,
-    label: label || source,
-    url,
-    headers,
-    subtitles,
-  };
+  return { source, label: label || source, url, headers, subtitles };
 }
 
 let cachedDynamicUrls = null;
@@ -120,9 +110,7 @@ async function getLatestBaseUrl(fallbackBase, key) {
   }
 }
 
-// ==========================================
-// 1. BaseJWP Extractor (Lulu, Vidara, Wish, Moon, Nitrox, NxStream, Vibuxer, etc.)
-// ==========================================
+// 1. BaseJWP
 async function extractBaseJWP(url, referer, name = "Embed") {
   const pageReferer = referer || `${getOrigin(url)}/`;
   const origin = getOrigin(url);
@@ -181,9 +169,58 @@ async function extractBaseJWP(url, referer, name = "Embed") {
   return out;
 }
 
-// ==========================================
-// 2. Google Drive
-// ==========================================
+// 2. XCloud (DramaVerse)
+async function extractXCloud(url) {
+  const low = url.toLowerCase().split("#")[0].split("?")[0];
+  if (low.includes(".workers.dev/hls/") || low.includes(".workers.dev/m3u8/") || low.endsWith(".m3u8")) {
+    return [
+      mkLink("XCloud", "XCloud Direct HLS", url, {
+        "User-Agent": CF_BYPASS_UA,
+        Referer: "https://stream.xcloud1.lol/",
+        Origin: "https://stream.xcloud1.lol",
+      }),
+    ];
+  }
+  const cleanPath = url.split("?")[0].split("#")[0].replace(/\/+$/, "");
+  const mediaId = cleanPath.split("/").pop().replace(/^stream_/, "").trim();
+  const pages = [];
+  if (mediaId.length >= 6) pages.push(`https://stream.xcloud1.lol/${mediaId}`);
+  pages.push(url);
+
+  const out = [];
+  const seen = new Set();
+  for (const pageUrl of pages) {
+    try {
+      const rawHtml = String(
+        (await http.get(pageUrl, { headers: { "User-Agent": CF_BYPASS_UA, Referer: "https://xcloud.tattoo/" } }))
+          .data || ""
+      );
+      const html = rawHtml
+        .replace(/\\\//g, "/")
+        .replace(/&amp;/g, "&")
+        .replace(/\\u0026/g, "&")
+        .replace(/\\u003d/g, "=");
+
+      const subs = [];
+      for (const m of html.matchAll(/"lang"\s*:\s*"([^"]+)"[^}]*?"tgid"\s*:\s*(\d+)/gi)) {
+        subs.push({ id: `xc_${m[2]}`, url: `https://sub.xcloud.icu/${m[2]}`, lang: m[1] });
+      }
+      for (const m of html.matchAll(/https?:\/\/[a-zA-Z0-9.-]+\.workers\.dev\/(?:hls|m3u8)\/[^\s"'<>\\]+/gi)) {
+        const hlsUrl = m[0].replace(/[,;)\]}]+$/, "");
+        if (!seen.has(hlsUrl)) {
+          seen.add(hlsUrl);
+          out.push(
+            mkLink("XCloud", "XCloud HLS 1080p", hlsUrl, { "User-Agent": CF_BYPASS_UA, Referer: pageUrl }, subs)
+          );
+        }
+      }
+      if (out.length) break;
+    } catch {}
+  }
+  return out;
+}
+
+// 3. Google Drive
 async function extractGDrive(url) {
   const m = url.match(/(?:id=|\/d\/|\/file\/d\/)([a-zA-Z0-9_-]{15,})/);
   if (!m) return [];
@@ -197,9 +234,7 @@ async function extractGDrive(url) {
   ];
 }
 
-// ==========================================
-// 3. StreamTape (All Mirrors)
-// ==========================================
+// 4. StreamTape
 async function extractStreamTape(url, referer) {
   try {
     const normUrl = url
@@ -237,9 +272,7 @@ async function extractStreamTape(url, referer) {
   }
 }
 
-// ==========================================
-// 4. Voe
-// ==========================================
+// 5. Voe
 async function extractVoe(url, referer) {
   try {
     const pageRef = referer || `${getOrigin(url)}/`;
@@ -272,9 +305,7 @@ async function extractVoe(url, referer) {
   }
 }
 
-// ==========================================
-// 5. Pixeldrain (.com & .dev)
-// ==========================================
+// 6. Pixeldrain
 async function extractPixeldrain(url, qualTag = "") {
   const cleaned = cleanUrl(url);
   const m = cleaned.match(/pixeldrain\.[a-z]+\/(?:u|api\/file|l)\/([a-zA-Z0-9_-]+)/i);
@@ -292,9 +323,7 @@ async function extractPixeldrain(url, qualTag = "") {
   ];
 }
 
-// ==========================================
-// 6. HBPlay / FuckingFast (BuzzServer) / GoFlix
-// ==========================================
+// 7. HBPlay / FuckingFast
 async function extractHbPlay(url, qualTag = "") {
   const cleaned = cleanUrl(url);
   const uParam = cleaned.split("u=")[1]?.split("&")[0]?.trim();
@@ -326,10 +355,8 @@ async function extractFuckingFast(url, qualTag = "") {
   return [];
 }
 
-// ==========================================
-// 7. V-Cloud & HubCloud
-// ==========================================
-async function extractVCloud(url, referer) {
+// 8. V-Cloud & HubCloud
+async function extractVCloud(url) {
   const out = [];
   try {
     let base = getOrigin(url);
@@ -460,9 +487,7 @@ async function extractHubCloud(url, referer) {
   return out;
 }
 
-// ==========================================
-// 8. GDFlix & GDLink
-// ==========================================
+// 9. GDFlix & GDLink
 async function extractGdFlix(url, referer, depth = 0) {
   const out = [];
   try {
@@ -547,9 +572,7 @@ async function extractGdFlix(url, referer, depth = 0) {
   return out;
 }
 
-// ==========================================
-// 9. Gofile
-// ==========================================
+// 10. Gofile
 async function extractGofile(url) {
   try {
     const id = url.match(/\/(?:\?c=|d\/)([\da-zA-Z-]+)/)?.[1];
@@ -589,9 +612,7 @@ async function extractGofile(url) {
   }
 }
 
-// ==========================================
-// 10. Driveleech / Driveseed
-// ==========================================
+// 11. Driveleech / Driveseed
 async function extractDriveleech(url) {
   const out = [];
   try {
@@ -636,57 +657,34 @@ async function extractDriveleech(url) {
   return out;
 }
 
-// ==========================================
-// 11. Videostr / Streameeeeee
-// ==========================================
+// 12. Videostr / Wootly / VibePlayer / Asianload / MegaPlay / FlixCloud / PpzjYoutube
 async function extractVideostr(url) {
   try {
     const base = getOrigin(url);
-    const hdrs = {
-      Accept: "*/*",
-      "X-Requested-With": "XMLHttpRequest",
-      Referer: `${base}/`,
-      "User-Agent": CS_EXT_UA,
-    };
+    const hdrs = { Accept: "*/*", "X-Requested-With": "XMLHttpRequest", Referer: `${base}/`, "User-Agent": CS_EXT_UA };
     const html = String((await http.get(url, { headers: hdrs })).data || "");
     const fileId = cheerio.load(html)('[id$="-player"]').attr("data-id");
     if (!fileId) return [];
-
     const triple = html.match(/\b([a-zA-Z0-9]{16})\b[\s\S]*?\b([a-zA-Z0-9]{16})\b[\s\S]*?\b([a-zA-Z0-9]{16})\b/);
     const nonce = triple ? triple[1] + triple[2] + triple[3] : html.match(/\b[a-zA-Z0-9]{48}\b/)?.[0];
     if (!nonce) return [];
-
-    const res = await http.get(`${base}/embed-1/v3/e-1/getSources?id=${fileId}&_k=${nonce}`, {
-      headers: hdrs,
-    });
+    const res = await http.get(`${base}/embed-1/v3/e-1/getSources?id=${fileId}&_k=${nonce}`, { headers: hdrs });
     const m3u8 = res.data?.sources?.[0]?.file;
-    if (!m3u8) return [];
-    return [
-      mkLink("Videostr", "Videostr HLS", m3u8, {
-        "User-Agent": CS_EXT_UA,
-        Origin: base,
-        Referer: `${base}/`,
-      }),
-    ];
+    return m3u8
+      ? [mkLink("Videostr", "Videostr HLS", m3u8, { "User-Agent": CS_EXT_UA, Origin: base, Referer: `${base}/` })]
+      : [];
   } catch {
     return [];
   }
 }
 
-// ==========================================
-// 12. Wootly / VibePlayer / Asianload / MegaPlay / FlixCloud / PpzjYoutube
-// ==========================================
 async function extractWootly(url, referer) {
   try {
     const html = String((await http.get(url)).data || "");
     const iframe = cheerio.load(html)("iframe").attr("src");
     if (!iframe) return [];
     const iHtml = String(
-      (
-        await http.post(iframe, "qdfx=1", {
-          headers: { Referer: url, "Content-Type": "application/x-www-form-urlencoded" },
-        })
-      ).data || ""
+      (await http.post(iframe, "qdfx=1", { headers: { Referer: url, "Content-Type": "application/x-www-form-urlencoded" } })).data || ""
     );
     const vd = iHtml.match(/var\s+vd\s*=\s*["']([^"']+)["']/)?.[1];
     const tk = iHtml.match(/tk\s*=\s*["']([^"']+)["']/)?.[1];
@@ -718,8 +716,7 @@ async function extractAsianload(url) {
     const script = cheerio.load(html)("div#player + script").html() || "";
     const unpacked = unpackJs(script);
     const out = [];
-    const matches = unpacked.matchAll(/window\.atob\("([^"]+)"\)/g);
-    for (const m of matches) {
+    for (const m of unpacked.matchAll(/window\.atob\("([^"]+)"\)/g)) {
       const dec = Buffer.from(m[1], "base64").toString("utf8");
       if (dec.includes(".m3u8") || dec.includes(".mp4")) {
         out.push(mkLink("AsianLoad", dec.includes(".m3u8") ? "AsianLoad HLS" : "AsianLoad MP4", dec, { Referer: url }));
@@ -735,33 +732,20 @@ async function extractMegaPlay(url, referer) {
   try {
     const host = getOrigin(url);
     const html = String(
-      (await http.get(url, { headers: { "User-Agent": CS_EXT_UA, Referer: referer || "https://anikototv.to/" } }))
-        .data || ""
+      (await http.get(url, { headers: { "User-Agent": CS_EXT_UA, Referer: referer || "https://anikototv.to/" } })).data || ""
     );
     const el = cheerio.load(html)("#megaplay-player");
     const streamId =
       el.attr("data-id") || el.attr("data-realid") || url.match(/\/stream\/s-\d+\/(\d+)\//)?.[1];
     if (!streamId) return [];
-
     const type = url.toLowerCase().includes("/dub") ? "dub" : "sub";
-    const res = await http.get(`${host}/stream/getSources?id=${streamId}&type=${type}`, {
-      headers: { Referer: url },
-    });
+    const res = await http.get(`${host}/stream/getSources?id=${streamId}&type=${type}`, { headers: { Referer: url } });
     const m3u8 = res.data?.sources?.file;
     if (!m3u8) return [];
     const subs = (res.data?.tracks || [])
       .filter((t) => (t.kind === "captions" || t.kind === "subtitles") && t.file)
       .map((t, i) => ({ id: `mp_${i}`, url: t.file, lang: t.label || "eng" }));
-
-    return [
-      mkLink(
-        "MegaPlay",
-        `MegaPlay (${type.toUpperCase()})`,
-        m3u8,
-        { "User-Agent": CS_EXT_UA, Origin: host, Referer: `${host}/` },
-        subs
-      ),
-    ];
+    return [mkLink("MegaPlay", `MegaPlay (${type.toUpperCase()})`, m3u8, { "User-Agent": CS_EXT_UA, Origin: host, Referer: `${host}/` }, subs)];
   } catch {
     return [];
   }
@@ -784,10 +768,9 @@ async function extractFlixCloud(url) {
       }
     }
     if (end < 0) return [];
-    const fixedJson = script
-      .slice(from, end + 1)
-      .replace(/([{,]\s*)([A-Za-z0-9_]+)(\s*:)/g, '$1"$2"$3');
-    const dataObj = JSON.parse(fixedJson);
+    const dataObj = JSON.parse(
+      script.slice(from, end + 1).replace(/([{,]\s*)([A-Za-z0-9_]+)(\s*:)/g, '$1"$2"$3')
+    );
     const subs = (dataObj.subtitles || [])
       .filter((s) => s.url?.startsWith("http"))
       .map((s, i) => ({ id: `fc_${i}`, url: s.url, lang: s.language || "eng" }));
@@ -897,12 +880,13 @@ async function extractFromUrl(url, referer = "", depth = 0) {
   if (!url || !url.startsWith("http") || depth > 3) return [];
   const low = url.toLowerCase();
 
-  // Direct stream shortcut
+  if (low.includes("xcloud") || low.includes(".workers.dev/hls/") || low.includes(".workers.dev/m3u8/")) {
+    return extractXCloud(url);
+  }
   if (/\.(m3u8|mp4|mpd)(\?|$)/i.test(low)) {
     return [mkLink("Direct", "Direct Stream", url, referer ? { Referer: referer } : {})];
   }
 
-  // Redirect / Aggregator hosts
   if (low.includes("fastdlserver")) {
     try {
       const r = await axios.get(url, { maxRedirects: 0, validateStatus: (s) => s >= 200 && s < 400 });
@@ -942,14 +926,13 @@ async function extractFromUrl(url, referer = "", depth = 0) {
     }
   }
 
-  // Specific Extractors
   if (low.includes("drive.google.com")) return extractGDrive(url);
   if (/(streamtape|shavetape|strcloud|strtape|stape\.fun)/i.test(low)) return extractStreamTape(url, referer);
   if (/\bvoe\.(sx|to|co)\b/i.test(low)) return extractVoe(url, referer);
   if (low.includes("pixeldrain")) return extractPixeldrain(url);
   if (low.includes("hbplay.pages.dev")) return extractHbPlay(url);
   if (low.includes("fuckingfast.net")) return extractFuckingFast(url);
-  if (low.includes("vcloud")) return extractVCloud(url, referer);
+  if (low.includes("vcloud")) return extractVCloud(url);
   if (low.includes("hubcloud") || low.includes("gamerxyt")) return extractHubCloud(url, referer);
   if (low.includes("gdflix") || low.includes("gdlink")) return extractGdFlix(url, referer, depth);
   if (low.includes("gofile.io")) return extractGofile(url);
@@ -962,13 +945,13 @@ async function extractFromUrl(url, referer = "", depth = 0) {
   if (low.includes("flixcloud")) return extractFlixCloud(url);
   if (low.includes("ppzj-youtube")) return extractPpzjYoutube(url, referer);
 
-  // Fallback: BaseJWP (LuluStream, Vidara, MegaCloud, StreamWish, Filemoon, Nitrox, Vibuxer, VidPrime, VidMoly, Abyss, etc.)
   return extractBaseJWP(url, referer, getOrigin(url).replace(/^https?:\/\//, ""));
 }
 
 module.exports = {
   extractFromUrl,
   extractBaseJWP,
+  extractXCloud,
   extractHubCloud,
   extractVCloud,
   extractGdFlix,
@@ -979,3 +962,4 @@ module.exports = {
   extractGofile,
   extractDriveleech,
 };
+
