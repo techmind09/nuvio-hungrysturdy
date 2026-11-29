@@ -1,19 +1,13 @@
-module.exports = require("../index.js");
 const express = require("express");
 const cors = require("cors");
 const axios = require("axios");
 const cheerio = require("cheerio");
 const crypto = require("crypto");
-const fs = require("fs");
-const path = require("path");
+const BASE_MANIFEST = require("./manifest.json");
 const { extractFromUrl } = require("./extractors");
 
 const app = express();
 app.use(cors());
-
-const BASE_MANIFEST = JSON.parse(
-  fs.readFileSync(path.join(__dirname, "manifest.json"), "utf8")
-);
 
 const UA =
   "Mozilla/5.0 (Linux; Android 15; Infinix X6851) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36";
@@ -606,7 +600,7 @@ async function fetchTheMoviesFlix(ctx) {
 }
 
 // =========================================================================
-// 8. DRAMAVERSE & KATDRAMA & HINDIDRAMA
+// 8. DRAMAVERSE, KATDRAMA & HINDIDRAMA
 // =========================================================================
 async function fetchDramaVerse(ctx) {
   if (!ctx.searchTitle) return [];
