@@ -31,13 +31,14 @@ const order = c => priority.includes(c.id) ? priority.indexOf(c.id) : 100;
 catalogs.sort((a,b)=>order(a)-order(b));
 const searchRows = new Set(["nnb-trending_movies","nnb-top_series","p4u-movies","p4u-series","sflix-featured","sflix-top_series"]);
 for (const c of catalogs) {
+  if(hosted && c.id.startsWith("nnb-") && c.type!=="tv") c.name=c.name.replace(/^NetNaija /,"MovieFox ");
   c.extra = c.type==="tv" ? [] : [{name:"skip"}];
   if(searchRows.has(c.id)) c.extra.push({name:"search"});
 }
 const prefixes = ["nnb:", "p4u:", "sflix:"];
 const manifest = {
  id: hosted ? "com.hungrysturdy.moviefox" : "com.hungrysturdy.moviefox.local",
- version: "1.6.3",
+ version: "1.6.4",
  name: hosted ? "MovieFox" : "MovieFox Local",
  description: catalogs.length + " categories from NetNaija, Play4u and Sflix." +
    (hosted ? "" : " Requires MovieFox Local running on this PC."),
@@ -74,6 +75,55 @@ async function limited(fn){
  busy++;
  try{return await fn()}finally{busy--;queue.shift()?.()}
 }
+// Keep the original catalog IDs for existing installations. If the hosted
+// NetNaija catalog is unavailable, keep each returned title's actual provider ID.
+const filters = {
+  hindi_dub_movies: {lang: "hi"}, hindi_dub_series: {lang: "hi"},
+  new_bengali: {lang: "bn"}, new_punjabi: {lang: "pa"}, reality_tv: {genre: "reality"}
+};
+const equivalents = {
+  trending_movies: ["sflix","popular_movies"], cinema: ["sflix","cinema"],
+  bollywood: ["p4u","bollywood"], hollywood: ["p4u","hollywood"],
+  south_indian: ["sflix","south_indian"], new_release: ["p4u","latest"],
+  top_series: ["sflix","top_series"], indian_drama: ["sflix","indian_drama"],
+  western_tv: ["sflix","western_tv"], turkish_drama: ["sflix","turkish_drama"],
+  anime: ["sflix","anime"]
+};
+async function alternateCatalog(key,type,extra) {
+  if (extra.search) return sources.p4u[0](type==="movie"?"movies":"series",type,extra);
+  if (key==="asian_drama") {
+    const parts = await Promise.allSettled(["kdrama","cdrama"].map(k=>sources.sflix[0](k,type,extra)));
+    return parts.flatMap(p=>p.status==="fulfilled"?p.value:[]);
+  }
+  if (Object.hasOwn(equivalents,key)) {
+    const [provider,cat]=equivalents[key];
+    return sources[provider][0](cat,type,extra);
+  }
+  if (!Object.hasOwn(filters,key)) return [];
+  const filter=filters[key];
+  const base="https://play4u.org";
+  const {data}=await axios.get(base+"/api/search.php",{
+    params:{q:"",type,...filter,page:1+Math.floor(extra.skip/24),per_page:24},timeout:7500
+  });
+  const rows=Array.isArray(data?.items)?data.items:[];
+  return rows.filter(r=>{
+    if(r.media_type!==type || !r.title || !/^\/(?![\/\\])/.test(r.watch||""))return false;
+    if (filter.genre) return r.genre_slugs?.includes(filter.genre);
+    return Array.isArray(r.languages) && r.languages.includes(filter.lang.toUpperCase()) &&
+      (filter.lang!=="hi" || r.languages.length>1);
+  }).map(r=>({
+    type,id:"p4u:"+type+":"+encodeURIComponent(r.watch),name:r.title,
+    poster:r.poster_url?new URL(r.poster_url,base).href:undefined,
+    description:r.overview||undefined,releaseInfo:r.year?String(r.year):undefined
+  }));
+}
+async function fetchCatalog(src,key,type,extra){
+  const fetchPrimary=()=>sources[src][0](key,type,extra);
+  if (!hosted || src!=="nnb" || type==="tv") return fetchPrimary();
+  const primary=await within(fetchPrimary().catch(()=>[]),8500,[]);
+  if(primary?.some(m=>m.type===type && m.id && m.name))return primary;
+  return alternateCatalog(key,type,extra);
+}
 builder.defineCatalogHandler(async({type,id,extra={}})=>{
  // Older Stremio installations may still request the two original hosted rows.
  if(id==="mf-movies")id="nnb-trending_movies";
@@ -84,7 +134,7 @@ builder.defineCatalogHandler(async({type,id,extra={}})=>{
  const search=String(extra.search||"").trim().slice(0,140);
  const skip=Math.max(0, Math.floor(Number(extra.skip)||0));
  if(skip>5000 || (search && !searchRows.has(id)))return {metas:[]};
- const rows=await cached(JSON.stringify([type,id,search,skip]),()=>limited(()=>sources[src][0](key,type,{skip,search})),type==="tv"?60000:300000);
+ const rows=await cached(JSON.stringify([type,id,search,skip]),()=>limited(()=>fetchCatalog(src,key,type,{skip,search})),type==="tv"?60000:300000);
  const metas=(rows||[]).filter(m=>m.type===type&&m.id&&m.name);
  return {metas,cacheMaxAge:metas.length?180:15};
 });
