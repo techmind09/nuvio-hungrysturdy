@@ -71,8 +71,8 @@ const SERIES_GENRES = [
   "Thriller"
 ];
 
-// MovieFox ke saare categories + genre filters
 const catalogs = [
+  // --- MOVIEFOX CATEGORIES + GENRES ---
   {
     type: "movie",
     id: "mf-trending-movies",
@@ -192,16 +192,26 @@ const catalogs = [
     id: "mf-live-sports",
     name: "MovieFox Live Sports",
     extra: []
-  }
+  },
+
+  // --- SFLIX CATEGORIES ---
+  ...(sflix?.SFLIX_CATEGORIES
+    ? Object.entries(sflix.SFLIX_CATEGORIES).map(([key, cfg]) => ({
+        type: cfg.type,
+        id: `sflix-${key}`,
+        name: cfg.label,
+        extra: [{ name: "skip" }, { name: "search" }]
+      }))
+    : [])
 ];
 
 const prefixes = ["nnb:", "p4u:", "sflix:"];
 
 const manifest = {
   id: hosted ? "com.hungrysturdy.moviefox" : "com.hungrysturdy.moviefox.local",
-  version: "1.8.0",
+  version: "1.9.0",
   name: "MovieFox",
-  description: "Complete MovieFox categories, genres, metadata, and multi-server streams",
+  description: "MovieFox & Sflix categories, genres, metadata, and multi-server streams",
   types: ["movie", "series", "tv"],
   resources: [
     "catalog",
@@ -234,6 +244,17 @@ async function within(task, ms, fallback) {
   }
 }
 
+async function firstNonEmpty(tasks, timeoutMs = 8500) {
+  const wrapped = tasks.map((fn) => within(Promise.resolve().then(fn).catch(() => []), timeoutMs, []));
+  const settled = await Promise.allSettled(wrapped);
+  for (const r of settled) {
+    if (r.status === "fulfilled" && Array.isArray(r.value) && r.value.length > 0) {
+      return r.value;
+    }
+  }
+  return [];
+}
+
 function genreToPlay4uKey(genre) {
   const g = String(genre || "").toLowerCase();
   if (g === "sci-fi") return "scifi";
@@ -248,162 +269,155 @@ function genreToSflixKey(genre, type) {
 }
 
 async function loadMovieFoxCatalog(id, type, { genre, search, skip }) {
+  const sid = String(id || "");
   const ctx = { search, skip };
-  const hasGenre = genre && genre !== "All" && !search;
 
-  if (hasGenre) {
-    const p4uKey = genreToPlay4uKey(genre);
-    if (play4u?.fetchPlay4uCatalog && play4u.PLAY4U_CATEGORIES?.some((c) => c.key === p4uKey)) {
-      const p4uRes = await within(play4u.fetchPlay4uCatalog({ ...ctx, catKey: p4uKey, type }), 7000, []);
-      if (p4uRes?.length) return p4uRes;
-    }
-    const sfKey = genreToSflixKey(genre, type);
-    if (sflix?.fetchCategoryMetas) {
-      const sfRes = await within(sflix.fetchCategoryMetas(sfKey, ctx), 7000, []);
-      if (sfRes?.length) return sfRes;
-    }
+  if (sid.startsWith("sflix-") && sflix?.fetchCategoryMetas) {
+    const key = sid.replace(/^sflix-/, "");
+    return within(sflix.fetchCategoryMetas(key, ctx), 8500, []);
   }
 
-  switch (id) {
+  const hasGenre = genre && genre !== "All" && !search;
+  if (hasGenre) {
+    const p4uKey = genreToPlay4uKey(genre);
+    const sfKey = genreToSflixKey(genre, type);
+    const genreTasks = [];
+    if (play4u?.fetchPlay4uCatalog && play4u.PLAY4U_CATEGORIES?.some((c) => c.key === p4uKey)) {
+      genreTasks.push(() => play4u.fetchPlay4uCatalog({ ...ctx, catKey: p4uKey, type }));
+    }
+    if (sflix?.fetchCategoryMetas) {
+      genreTasks.push(() => sflix.fetchCategoryMetas(sfKey, ctx));
+    }
+    const gRes = await firstNonEmpty(genreTasks, 8500);
+    if (gRes.length) return gRes;
+  }
+
+  switch (sid) {
     case "mf-trending-movies":
-      if (netnaijabox?.fetchCategoryMetas) {
-        const res = await within(netnaijabox.fetchCategoryMetas("trending_movies", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      if (sflix?.fetchCategoryMetas) {
-        const res = await within(sflix.fetchCategoryMetas("trending", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return play4u?.fetchPlay4uCatalog ? await within(play4u.fetchPlay4uCatalog({ ...ctx, catKey: "latest", type: "movie" }), 7000, []) : [];
+      return firstNonEmpty([
+        () => play4u?.fetchPlay4uCatalog?.({ ...ctx, catKey: "latest", type: "movie" }),
+        () => sflix?.fetchCategoryMetas?.("trending", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("trending_movies", ctx)
+      ]);
 
     case "mf-popular-movies":
-      if (sflix?.fetchCategoryMetas) {
-        const res = await within(sflix.fetchCategoryMetas("popular_movies", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return play4u?.fetchPlay4uCatalog ? await within(play4u.fetchPlay4uCatalog({ ...ctx, catKey: "movies", type: "movie" }), 7000, []) : [];
+      return firstNonEmpty([
+        () => play4u?.fetchPlay4uCatalog?.({ ...ctx, catKey: "movies", type: "movie" }),
+        () => sflix?.fetchCategoryMetas?.("popular_movies", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("trending_movies", ctx)
+      ]);
 
     case "mf-in-cinema":
-      if (netnaijabox?.fetchCategoryMetas) {
-        const res = await within(netnaijabox.fetchCategoryMetas("cinema", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return sflix?.fetchCategoryMetas ? await within(sflix.fetchCategoryMetas("cinema", ctx), 7000, []) : [];
+      return firstNonEmpty([
+        () => sflix?.fetchCategoryMetas?.("cinema", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("cinema", ctx),
+        () => play4u?.fetchPlay4uCatalog?.({ ...ctx, catKey: "latest", type: "movie" })
+      ]);
 
     case "mf-hindi-movies":
-      if (netnaijabox?.fetchCategoryMetas) {
-        const res = await within(netnaijabox.fetchCategoryMetas("hindi_dub_movies", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      if (play4u?.fetchPlay4uCatalog) {
-        const res = await within(play4u.fetchPlay4uCatalog({ ...ctx, catKey: "bollywood", type: "movie" }), 7000, []);
-        if (res?.length) return res;
-      }
-      return sflix?.fetchCategoryMetas ? await within(sflix.fetchCategoryMetas("bollywood", ctx), 7000, []) : [];
+      return firstNonEmpty([
+        () => play4u?.fetchPlay4uCatalog?.({ ...ctx, catKey: "bollywood", type: "movie" }),
+        () => sflix?.fetchCategoryMetas?.("bollywood", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("hindi_dub_movies", ctx)
+      ]);
 
     case "mf-south-movies":
-      if (netnaijabox?.fetchCategoryMetas) {
-        const res = await within(netnaijabox.fetchCategoryMetas("south_indian", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      if (sflix?.fetchCategoryMetas) {
-        const res = await within(sflix.fetchCategoryMetas("south_indian", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return play4u?.fetchPlay4uCatalog ? await within(play4u.fetchPlay4uCatalog({ ...ctx, catKey: "tollywood", type: "movie" }), 7000, []) : [];
+      return firstNonEmpty([
+        () => play4u?.fetchPlay4uCatalog?.({ ...ctx, catKey: "tollywood", type: "movie" }),
+        () => sflix?.fetchCategoryMetas?.("south_indian", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("south_indian", ctx)
+      ]);
 
     case "mf-hollywood-movies":
-      if (play4u?.fetchPlay4uCatalog) {
-        const res = await within(play4u.fetchPlay4uCatalog({ ...ctx, catKey: "hollywood", type: "movie" }), 7000, []);
-        if (res?.length) return res;
-      }
-      if (netnaijabox?.fetchCategoryMetas) {
-        const res = await within(netnaijabox.fetchCategoryMetas("hollywood", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return sflix?.fetchCategoryMetas ? await within(sflix.fetchCategoryMetas("hollywood", ctx), 7000, []) : [];
+      return firstNonEmpty([
+        () => play4u?.fetchPlay4uCatalog?.({ ...ctx, catKey: "hollywood", type: "movie" }),
+        () => sflix?.fetchCategoryMetas?.("hollywood", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("hollywood", ctx)
+      ]);
 
     case "mf-punjabi-movies":
-      if (netnaijabox?.fetchCategoryMetas) {
-        const res = await within(netnaijabox.fetchCategoryMetas("new_punjabi", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return sflix?.fetchCategoryMetas ? await within(sflix.fetchCategoryMetas("punjabi", ctx), 7000, []) : [];
+      return firstNonEmpty([
+        () => sflix?.fetchCategoryMetas?.("punjabi", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("new_punjabi", ctx)
+      ]);
 
     case "mf-bengali-movies":
-      return netnaijabox?.fetchCategoryMetas ? await within(netnaijabox.fetchCategoryMetas("new_bengali", ctx), 7000, []) : [];
+      return firstNonEmpty([
+        () => netnaijabox?.fetchCategoryMetas?.("new_bengali", ctx),
+        () => play4u?.fetchPlay4uCatalog?.({ ...ctx, catKey: "movies", type: "movie" })
+      ]);
 
     case "mf-action-movies":
-      if (sflix?.fetchCategoryMetas) {
-        const res = await within(sflix.fetchCategoryMetas("action_thriller", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return play4u?.fetchPlay4uCatalog ? await within(play4u.fetchPlay4uCatalog({ ...ctx, catKey: "action", type: "movie" }), 7000, []) : [];
+      return firstNonEmpty([
+        () => play4u?.fetchPlay4uCatalog?.({ ...ctx, catKey: "action", type: "movie" }),
+        () => sflix?.fetchCategoryMetas?.("action_thriller", ctx)
+      ]);
 
     case "mf-horror-movies":
-      return play4u?.fetchPlay4uCatalog ? await within(play4u.fetchPlay4uCatalog({ ...ctx, catKey: "horror", type: "movie" }), 7000, []) : [];
+      return firstNonEmpty([
+        () => play4u?.fetchPlay4uCatalog?.({ ...ctx, catKey: "horror", type: "movie" }),
+        () => sflix?.fetchCategoryMetas?.("popular_movies", ctx)
+      ]);
 
     case "mf-comedy-movies":
-      return play4u?.fetchPlay4uCatalog ? await within(play4u.fetchPlay4uCatalog({ ...ctx, catKey: "comedy", type: "movie" }), 7000, []) : [];
+      return firstNonEmpty([
+        () => play4u?.fetchPlay4uCatalog?.({ ...ctx, catKey: "comedy", type: "movie" }),
+        () => sflix?.fetchCategoryMetas?.("popular_movies", ctx)
+      ]);
 
     case "mf-romance-movies":
-      return play4u?.fetchPlay4uCatalog ? await within(play4u.fetchPlay4uCatalog({ ...ctx, catKey: "romance", type: "movie" }), 7000, []) : [];
+      return firstNonEmpty([
+        () => play4u?.fetchPlay4uCatalog?.({ ...ctx, catKey: "romance", type: "movie" }),
+        () => sflix?.fetchCategoryMetas?.("popular_movies", ctx)
+      ]);
 
     case "mf-top-series":
-      if (netnaijabox?.fetchCategoryMetas) {
-        const res = await within(netnaijabox.fetchCategoryMetas("top_series", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      if (sflix?.fetchCategoryMetas) {
-        const res = await within(sflix.fetchCategoryMetas("top_series", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return play4u?.fetchPlay4uCatalog ? await within(play4u.fetchPlay4uCatalog({ ...ctx, catKey: "series", type: "series" }), 7000, []) : [];
+      return firstNonEmpty([
+        () => play4u?.fetchPlay4uCatalog?.({ ...ctx, catKey: "series", type: "series" }),
+        () => sflix?.fetchCategoryMetas?.("top_series", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("top_series", ctx)
+      ]);
 
     case "mf-hindi-series":
-      if (netnaijabox?.fetchCategoryMetas) {
-        const res = await within(netnaijabox.fetchCategoryMetas("hindi_dub_series", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return sflix?.fetchCategoryMetas ? await within(sflix.fetchCategoryMetas("indian_drama", ctx), 7000, []) : [];
+      return firstNonEmpty([
+        () => sflix?.fetchCategoryMetas?.("indian_drama", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("hindi_dub_series", ctx),
+        () => play4u?.fetchPlay4uCatalog?.({ ...ctx, catKey: "series", type: "series" })
+      ]);
 
     case "mf-anime-series":
-      if (sflix?.fetchCategoryMetas) {
-        const res = await within(sflix.fetchCategoryMetas("anime", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return netnaijabox?.fetchCategoryMetas ? await within(netnaijabox.fetchCategoryMetas("anime", ctx), 7000, []) : [];
+      return firstNonEmpty([
+        () => sflix?.fetchCategoryMetas?.("anime", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("anime", ctx)
+      ]);
 
     case "mf-asian-drama":
-      if (netnaijabox?.fetchCategoryMetas) {
-        const res = await within(netnaijabox.fetchCategoryMetas("asian_drama", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return sflix?.fetchCategoryMetas ? await within(sflix.fetchCategoryMetas("kdrama", ctx), 7000, []) : [];
+      return firstNonEmpty([
+        () => sflix?.fetchCategoryMetas?.("kdrama", ctx),
+        () => sflix?.fetchCategoryMetas?.("cdrama", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("asian_drama", ctx)
+      ]);
 
     case "mf-turkish-drama":
-      if (netnaijabox?.fetchCategoryMetas) {
-        const res = await within(netnaijabox.fetchCategoryMetas("turkish_drama", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return sflix?.fetchCategoryMetas ? await within(sflix.fetchCategoryMetas("turkish_drama", ctx), 7000, []) : [];
+      return firstNonEmpty([
+        () => sflix?.fetchCategoryMetas?.("turkish_drama", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("turkish_drama", ctx)
+      ]);
 
     case "mf-western-tv":
-      if (netnaijabox?.fetchCategoryMetas) {
-        const res = await within(netnaijabox.fetchCategoryMetas("western_tv", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return sflix?.fetchCategoryMetas ? await within(sflix.fetchCategoryMetas("western_tv", ctx), 7000, []) : [];
+      return firstNonEmpty([
+        () => sflix?.fetchCategoryMetas?.("western_tv", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("western_tv", ctx)
+      ]);
 
     case "mf-reality-tv":
-      if (netnaijabox?.fetchCategoryMetas) {
-        const res = await within(netnaijabox.fetchCategoryMetas("reality_tv", ctx), 7000, []);
-        if (res?.length) return res;
-      }
-      return sflix?.fetchCategoryMetas ? await within(sflix.fetchCategoryMetas("short_tv", ctx), 7000, []) : [];
+      return firstNonEmpty([
+        () => sflix?.fetchCategoryMetas?.("short_tv", ctx),
+        () => netnaijabox?.fetchCategoryMetas?.("reality_tv", ctx)
+      ]);
 
     case "mf-live-sports":
-      return netnaijabox?.fetchCategoryMetas ? await within(netnaijabox.fetchCategoryMetas("live", ctx), 7000, []) : [];
+      return netnaijabox?.fetchCategoryMetas ? within(netnaijabox.fetchCategoryMetas("live", ctx), 8500, []) : [];
 
     default:
       return [];
