@@ -191,14 +191,7 @@ async function getFirebaseDomains() {
   return cachedFirebase || {};
 }
 
-async function getMainApiHost() {
-  const fb = await getFirebaseDomains();
-  const candidate = fb.netnaijabox || fb.netnaijabox_url || fb.netnaijabox_domain;
-  if (typeof candidate === "string" && candidate.includes("netnaija")) {
-    return candidate.replace(/\/+$/, "");
-  }
-  return HOST_POOL[4];
-}
+async function getMainApiHost() { return HOST_POOL[4]; }
 
 function extractPolicyResource(signCookie) {
   if (!signCookie || typeof signCookie !== "string") return null;
@@ -662,3 +655,4 @@ module.exports = {
   getNetNaijaMeta,
   resolveNetNaijaStreams
 };
+
