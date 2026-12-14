@@ -211,4 +211,3 @@ app.get("/", (req,res) => {
 app.use(getRouter(builder.getInterface()));
 app.use((e,req,res,next)=>res.status(400).json({error:"Invalid request"}));
 module.exports=app;
-
