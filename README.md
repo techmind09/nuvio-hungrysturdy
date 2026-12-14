@@ -1,27 +1,34 @@
-# My Legal Stremio Library Addon
+# MovieFox for Stremio
 
-This is a starter Stremio addon for cataloguing media you own or are authorized to access.
+MovieFox offers movie, series and live sports catalogs from NetNaija, Play4u and Sflix. The hosted add-on runs on Vercel. MovieFox Local runs on your computer.
 
-## Requirements
-- Node.js 18 or newer
-- Internet/network access between Stremio and the machine running the addon
+## Install the hosted add-on
 
-## Setup
-1. Extract the ZIP.
-2. Open a terminal in this folder.
-3. Run `npm install`.
-4. Run `npm start`.
-5. In Stremio, open **Addons** and install this URL:
-   `http://YOUR-COMPUTER-IP:7000/manifest.json`
+1. Open [Stremio Web](https://web.stremio.com/#/addons) and choose **Add addon**.
+2. Paste `https://nuvio-hungrysturdy.vercel.app/manifest.json` and choose **Add**.
+3. Check that the preview says **MovieFox**, then choose **Install**.
 
-For testing on the same device, try:
-`http://127.0.0.1:7000/manifest.json`
+The hosted add-on can send searches and title or episode identifiers to its server and upstream providers. Use only content you are authorized to access.
 
-## Customize
-Edit `server.js` and replace the sample entries in `library.movie` and `library.series`.
-Use artwork URLs and metadata you have rights to use.
+## Run locally
 
-## Playback
-This starter provides catalog and metadata only. It does not extract streams from third-party
-sites. If you host your own video files or have an authorized media server, playback can be
-added using the official Stremio stream resource format and your authorized URLs.
+Use Node.js 22 or 24 and npm. From the folder containing `package.json`, run these commands.
+
+```sh
+npm ci --ignore-scripts
+npm start
+```
+
+Keep the terminal open. On the same computer, install `http://127.0.0.1:7000/manifest.json` in Stremio. This entry appears as **MovieFox Local**. Press Ctrl+C in the terminal to stop it. The server listens only on the loopback address.
+
+## Deploy on Vercel
+
+Import the repository and leave **Root Directory** empty. Keep the repository's `vercel.json` routing and the **Other** framework preset. The function in `api/index.js` handles Stremio requests. The separate `server.js` starts the local listener.
+
+Check `/manifest.json` on the deployment domain, then open `/catalog/movie/p4u-bollywood.json` to test a catalog. The manifest lists all catalog IDs and types.
+
+## Troubleshooting
+
+- **Empty row** — Hosted MovieFox tries matching Play4u or Sflix catalogs when NetNaija returns no movie or series results. The fallback may show different titles. Live Sports can be empty when the provider has no available events or is unreachable.
+- **No playback** — A catalog entry does not guarantee an available stream. Some sources require a streaming server that can forward request headers. Browser support and provider availability vary.
+- **Local add-on unavailable** — Confirm that `npm start` is running on the same computer and that port 7000 is free.
