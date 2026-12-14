@@ -2,7 +2,7 @@ const axios = require("axios");
 const cheerio = require("cheerio");
 
 // Yahan apne active provider ka domain dalein
-const BASE_URL = "https://example-provider.com";
+const BASE_URL = "https://uhdmovies.ceo";
 
 const DEFAULT_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
