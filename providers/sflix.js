@@ -13,12 +13,6 @@ const PLAYER_URL = "https://mzfi.me";
 const WEB_USER_AGENT =
   "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36";
 
-const USER_COOKIES =
-  "sflix_i18n_lang=en; _ga=GA1.1.622965780.1794742147; " +
-  "sflix_token=%22eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjE5NjY4NTU1NTcyNzgwNjIyNzYsImF0cCI6MywiZXh0IjoiMTc5NDc0MjE0NyIsImV4cCI6MTgwMjUxODE0NywiaWF0IjoxNzk0NzQxODQ3fQ.8aOIckQOSKyISQdl85SAJvuMlhXfWodHmcPOIvlg0pM%22; " +
-  "vrk4n8fqhwc3jzy7pbsmgt6dx5lha2u9=01a1b98c-7aec-7761-b581-b09b7730a724_2; " +
-  "dom3ic8zudi28v8lr6fgphwffqoz0j6c=01a1b98c-7aec-7761-b581-b09b7730a724";
-
 const SFLIX_CATEGORIES = {
   featured: { label: "Sflix Featured", url: "https://sflix.film/", type: "movie" },
   trending: {
@@ -107,7 +101,7 @@ function getHtmlHeaders(referer = "https://sflix.film/") {
   return {
     "User-Agent": WEB_USER_AGENT,
     Referer: referer,
-    Cookie: USER_COOKIES,
+
     Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
   };
 }
@@ -414,7 +408,7 @@ async function resolveFromSflixId(sflixStreamId) {
             Referer: referer,
             Origin: PLAYER_URL,
             Accept: "application/json",
-            Cookie: USER_COOKIES,
+
             "x-client-info": '{"timezone":"Asia/Calcutta"}',
             "x-request-lang": "en",
             "x-vip-restrict": "0",
@@ -489,3 +483,5 @@ module.exports = {
   getSflixMeta,
   resolveFromSflixId
 };
+
+
