@@ -10,40 +10,123 @@ const movieBox = require("../providers/moviebox");
 
 const CINEMETA_BASE = "https://v3-cinemeta.strem.io";
 
+const MOVIE_GENRES = [
+  "All",
+  "Action",
+  "Adventure",
+  "Animation",
+  "Comedy",
+  "Crime",
+  "Documentary",
+  "Drama",
+  "Family",
+  "Fantasy",
+  "History",
+  "Horror",
+  "Mystery",
+  "Romance",
+  "Sci-Fi",
+  "Thriller"
+];
+
+const SERIES_GENRES = [
+  "All",
+  "Action",
+  "Adventure",
+  "Animation",
+  "Comedy",
+  "Crime",
+  "Drama",
+  "Family",
+  "Fantasy",
+  "Horror",
+  "Mystery",
+  "Sci-Fi",
+  "Thriller"
+];
+
 const manifest = {
   id: "com.hungrysturdy.moviefox",
-  version: "1.2.0",
+  version: "1.3.0",
   name: "MovieFox",
-  description: "All-in-one MovieFox Stremio add-on with categories, meta, and multi-server streams",
+  description: "Complete MovieFox categories, metadata, and multi-server stream fetcher",
   resources: ["catalog", "meta", "stream"],
   types: ["movie", "series"],
   idPrefixes: ["tt"],
   catalogs: [
+    // --- MOVIE CATEGORIES ---
     {
       type: "movie",
       id: "moviefox-movies-popular",
       name: "MovieFox Popular Movies",
       extra: [
-        { name: "genre", isRequired: false, options: ["All", "Action", "Comedy", "Drama", "Horror", "Sci-Fi", "Thriller"] },
+        { name: "genre", isRequired: false, options: MOVIE_GENRES },
         { name: "search", isRequired: false },
         { name: "skip", isRequired: false }
       ]
     },
     {
       type: "movie",
-      id: "moviefox-movies-bollywood",
-      name: "MovieFox Bollywood & Hindi",
+      id: "moviefox-movies-hindi",
+      name: "MovieFox Hindi & Bollywood",
       extra: [
+        { name: "search", isRequired: false },
+        { name: "skip", isRequired: false }
+      ]
+    },
+    {
+      type: "movie",
+      id: "moviefox-movies-south",
+      name: "MovieFox South & Regional",
+      extra: [
+        { name: "search", isRequired: false },
+        { name: "skip", isRequired: false }
+      ]
+    },
+    {
+      type: "movie",
+      id: "moviefox-movies-action",
+      name: "MovieFox Action & Thriller",
+      extra: [
+        { name: "search", isRequired: false },
+        { name: "skip", isRequired: false }
+      ]
+    },
+    {
+      type: "movie",
+      id: "moviefox-movies-horror",
+      name: "MovieFox Horror & Mystery",
+      extra: [
+        { name: "search", isRequired: false },
+        { name: "skip", isRequired: false }
+      ]
+    },
+    {
+      type: "movie",
+      id: "moviefox-movies-anime",
+      name: "MovieFox Anime & Animation",
+      extra: [
+        { name: "search", isRequired: false },
+        { name: "skip", isRequired: false }
+      ]
+    },
+
+    // --- SERIES CATEGORIES ---
+    {
+      type: "series",
+      id: "moviefox-series-popular",
+      name: "MovieFox Popular Series",
+      extra: [
+        { name: "genre", isRequired: false, options: SERIES_GENRES },
         { name: "search", isRequired: false },
         { name: "skip", isRequired: false }
       ]
     },
     {
       type: "series",
-      id: "moviefox-series-popular",
-      name: "MovieFox Popular Series",
+      id: "moviefox-series-hindi",
+      name: "MovieFox Hindi Web Series",
       extra: [
-        { name: "genre", isRequired: false, options: ["All", "Action", "Crime", "Drama", "Mystery", "Sci-Fi"] },
         { name: "search", isRequired: false },
         { name: "skip", isRequired: false }
       ]
@@ -51,7 +134,25 @@ const manifest = {
     {
       type: "series",
       id: "moviefox-series-scifi",
-      name: "MovieFox Sci-Fi & Fantasy",
+      name: "MovieFox Sci-Fi & Fantasy Series",
+      extra: [
+        { name: "search", isRequired: false },
+        { name: "skip", isRequired: false }
+      ]
+    },
+    {
+      type: "series",
+      id: "moviefox-series-crime",
+      name: "MovieFox Crime & Drama Series",
+      extra: [
+        { name: "search", isRequired: false },
+        { name: "skip", isRequired: false }
+      ]
+    },
+    {
+      type: "series",
+      id: "moviefox-series-anime",
+      name: "MovieFox Anime Series",
       extra: [
         { name: "search", isRequired: false },
         { name: "skip", isRequired: false }
@@ -78,7 +179,7 @@ function mapMetaItem(m, fallbackType) {
   };
 }
 
-async function fetchCinemetaCatalog(type, { genre, search, skip } = {}) {
+async function fetchCinemeta(type, { genre, search, skip } = {}) {
   const skipNum = Number(skip) || 0;
   let path = `/catalog/${type}/top.json`;
 
@@ -90,54 +191,117 @@ async function fetchCinemetaCatalog(type, { genre, search, skip } = {}) {
     path = `/catalog/${type}/top/skip=${skipNum}.json`;
   }
 
-  const { data } = await axios.get(`${CINEMETA_BASE}${path}`, { timeout: 6500 });
+  const { data } = await axios.get(`${CINEMETA_BASE}${path}`, { timeout: 7000 });
   return Array.isArray(data?.metas) ? data.metas.map((m) => mapMetaItem(m, type)) : [];
 }
 
 async function getFullMetaFromCinemeta(type, imdbId) {
   const { data } = await axios.get(`${CINEMETA_BASE}/meta/${type}/${imdbId}.json`, {
-    timeout: 6500
+    timeout: 7000
   });
   return data?.meta || null;
 }
 
-builder.defineCatalogHandler(async ({ type, id, extra }) => {
+// CATALOG HANDLER: Har category ke liye items load karega
+builder.defineCatalogHandler(async ({ type, id, extra = {} }) => {
   try {
-    if (id === "moviefox-movies-bollywood") {
-      const metas = await fetchCinemetaCatalog("movie", {
-        search: extra?.search || "Hindi",
-        skip: extra?.skip
-      });
-      return { metas };
-    }
+    switch (id) {
+      case "moviefox-movies-hindi":
+        return {
+          metas: await fetchCinemeta("movie", {
+            search: extra.search || "Hindi",
+            skip: extra.skip
+          })
+        };
 
-    if (id === "moviefox-series-scifi") {
-      const metas = await fetchCinemetaCatalog("series", {
-        genre: extra?.search ? undefined : "Sci-Fi",
-        search: extra?.search,
-        skip: extra?.skip
-      });
-      return { metas };
-    }
+      case "moviefox-movies-south":
+        return {
+          metas: await fetchCinemeta("movie", {
+            search: extra.search || "Tamil",
+            skip: extra.skip
+          })
+        };
 
-    if (id === "moviefox-movies-popular" || id === "moviefox-series-popular") {
-      const metas = await fetchCinemetaCatalog(type, extra);
-      return { metas };
-    }
+      case "moviefox-movies-action":
+        return {
+          metas: await fetchCinemeta("movie", {
+            genre: extra.search ? undefined : "Action",
+            search: extra.search,
+            skip: extra.skip
+          })
+        };
 
-    return { metas: [] };
+      case "moviefox-movies-horror":
+        return {
+          metas: await fetchCinemeta("movie", {
+            genre: extra.search ? undefined : "Horror",
+            search: extra.search,
+            skip: extra.skip
+          })
+        };
+
+      case "moviefox-movies-anime":
+        return {
+          metas: await fetchCinemeta("movie", {
+            genre: extra.search ? undefined : "Animation",
+            search: extra.search,
+            skip: extra.skip
+          })
+        };
+
+      case "moviefox-series-hindi":
+        return {
+          metas: await fetchCinemeta("series", {
+            search: extra.search || "Hindi",
+            skip: extra.skip
+          })
+        };
+
+      case "moviefox-series-scifi":
+        return {
+          metas: await fetchCinemeta("series", {
+            genre: extra.search ? undefined : "Sci-Fi",
+            search: extra.search,
+            skip: extra.skip
+          })
+        };
+
+      case "moviefox-series-crime":
+        return {
+          metas: await fetchCinemeta("series", {
+            genre: extra.search ? undefined : "Crime",
+            search: extra.search,
+            skip: extra.skip
+          })
+        };
+
+      case "moviefox-series-anime":
+        return {
+          metas: await fetchCinemeta("series", {
+            genre: extra.search ? undefined : "Animation",
+            search: extra.search,
+            skip: extra.skip
+          })
+        };
+
+      case "moviefox-movies-popular":
+      case "moviefox-series-popular":
+      default:
+        return {
+          metas: await fetchCinemeta(type, extra)
+        };
+    }
   } catch (err) {
     console.error("[Catalog Error]:", err.message);
     return { metas: [] };
   }
 });
 
+// META HANDLER: Details + Series episodes return karega
 builder.defineMetaHandler(async ({ type, id }) => {
   try {
     const meta = await getFullMetaFromCinemeta(type, id);
-    if (!meta || !meta.id) {
-      return { meta: null };
-    }
+    if (!meta || !meta.id) return { meta: null };
 
     return {
       meta: {
@@ -166,14 +330,12 @@ builder.defineMetaHandler(async ({ type, id }) => {
   }
 });
 
+// STREAM HANDLER: Saare servers se parallel streams fetch karega
 builder.defineStreamHandler(async ({ type, id }) => {
   try {
     const [imdbId, season, episode] = id.split(":");
     const meta = await getFullMetaFromCinemeta(type, imdbId);
-
-    if (!meta?.name) {
-      return { streams: [] };
-    }
+    if (!meta?.name) return { streams: [] };
 
     const context = {
       type,
@@ -184,23 +346,49 @@ builder.defineStreamHandler(async ({ type, id }) => {
       episode: episode ? Number(episode) : null
     };
 
-    const serverTasks = [
-      uhdMovies.getStreams(context),
-      streamPlay.getStreams(context),
-      streamHubOne.getStreams(context),
-      netNaija.getStreams(context),
-      movieBox.getStreams(context)
+    const servers = [
+      { name: "UHDMovies", fn: uhdMovies.getStreams },
+      { name: "StreamPlay", fn: streamPlay.getStreams },
+      { name: "StreamHubOne", fn: streamHubOne.getStreams },
+      { name: "NetNaija", fn: netNaija.getStreams },
+      { name: "MovieBox", fn: movieBox.getStreams }
     ];
 
-    const results = await Promise.allSettled(serverTasks);
-    const rawStreams = results
-      .filter((r) => r.status === "fulfilled" && Array.isArray(r.value))
-      .flatMap((r) => r.value);
+    const results = await Promise.allSettled(
+      servers.map((srv) =>
+        Promise.race([
+          srv.fn(context),
+          new Promise((_, reject) => setTimeout(() => reject(new Error(`${srv.name} timeout`)), 7500))
+        ])
+      )
+    );
 
-    const validStreams = rawStreams.filter((item) => item && typeof item.url === "string" && item.url.startsWith("http"));
+    const collected = [];
+    results.forEach((res, idx) => {
+      const fallbackServer = servers[idx].name;
+      if (res.status === "fulfilled" && Array.isArray(res.value)) {
+        for (const item of res.value) {
+          if (item && typeof item.url === "string" && item.url.startsWith("http")) {
+            collected.push({
+              ...item,
+              provider: item.provider || fallbackServer,
+              server: item.server || item.provider || fallbackServer
+            });
+          }
+        }
+      }
+    });
 
-    const streams = validStreams.map((item) => ({
-      name: `${item.server || item.provider || "Server"}\n${item.quality || "HD"}`,
+    // Duplicate URLs remove karein
+    const seenUrls = new Set();
+    const uniqueStreams = collected.filter((item) => {
+      if (seenUrls.has(item.url)) return false;
+      seenUrls.add(item.url);
+      return true;
+    });
+
+    const streams = uniqueStreams.map((item) => ({
+      name: `${item.server}\n${item.quality || "HD"}`,
       title: [
         item.title || meta.name,
         item.audio ? `Audio: ${item.audio}` : "",
@@ -234,7 +422,7 @@ app.get("/", (req, res) => {
   res.send(`
     <html>
       <body style="font-family:sans-serif;background:#0f0f0f;color:#fff;text-align:center;padding:50px;">
-        <h2>MovieFox Stremio Add-on v1.2.0</h2>
+        <h2>MovieFox Stremio Add-on v1.3.0</h2>
         <p>Manifest URL: <code>https://${host}/manifest.json</code></p>
         <a href="stremio://${host}/manifest.json"
            style="display:inline-block;margin-top:16px;padding:12px 24px;background:#7b5bf5;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">
