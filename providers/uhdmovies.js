@@ -1,43 +1,63 @@
 const axios = require("axios");
 const cheerio = require("cheerio");
+const { resolveExtractorUrl } = require("./extractors");
 
-// Yahan apne active provider ka domain dalein
-const BASE_URL = "https://uhdmovies.ceo";
+const BASE_URL = process.env.UHDMOVIES_URL || ""; // Apna active UHDMovies domain set karein
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
-const DEFAULT_HEADERS = {
-  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-  "Referer": `${BASE_URL}/`
-};
-
-async function getStreams({ type, title, year, season, episode }) {
+async function getStreams({ title, year }) {
+  if (!BASE_URL) return [];
   try {
-    if (BASE_URL.includes("example-provider.com")) {
-      return [];
-    }
-
-    const query = encodeURIComponent(`${title} ${year || ""}`.trim());
-    const { data: searchHtml } = await axios.get(`${BASE_URL}/?s=${query}`, {
-      headers: DEFAULT_HEADERS,
+    const q = encodeURIComponent(`${title} ${year || ""}`.trim());
+    const { data: html } = await axios.get(`${BASE_URL}/?s=${q}`, {
+      headers: { "User-Agent": UA, Referer: `${BASE_URL}/` },
       timeout: 7000
     });
 
-    const $ = cheerio.load(searchHtml);
-    const streams = [];
-
-    // Yahan search results se matching post aur video links parse karke push karein:
-    /*
-    streams.push({
-      provider: "UHDMovies",
-      quality: "1080p",
-      info: "2.1 GB • HEVC",
-      url: "https://cdn-link.com/video.mkv",
-      headers: DEFAULT_HEADERS
+    const $ = cheerio.load(html);
+    const postLinks = [];
+    $("a[href]").each((_, el) => {
+      const href = $(el).attr("href");
+      const text = $(el).text().toLowerCase();
+      if (href && href.startsWith(BASE_URL) && text.includes(title.toLowerCase().split(" ")[0])) {
+        if (!postLinks.includes(href)) postLinks.push(href);
+      }
     });
-    */
+
+    const streams = [];
+    for (const postUrl of postLinks.slice(0, 2)) {
+      const { data: postHtml } = await axios.get(postUrl, {
+        headers: { "User-Agent": UA, Referer: `${BASE_URL}/` },
+        timeout: 7000
+      });
+      const $$ = cheerio.load(postHtml);
+      const candidates = [];
+
+      $$("a[href]").each((_, a) => {
+        const href = $$(a).attr("href") || "";
+        if (/hubcloud|gdflix|pixeldrain|driveleech|gofile|streamtape|voe/i.test(href)) {
+          candidates.push({ href, label: $$(a).text().trim() });
+        }
+      });
+
+      for (const c of candidates.slice(0, 4)) {
+        const resolved = await resolveExtractorUrl(c.href, postUrl);
+        if (resolved?.url) {
+          streams.push({
+            provider: "UHDMovies",
+            server: `UHDMovies • ${resolved.server}`,
+            quality: /2160|4k/i.test(c.label) ? "4K" : /1080/i.test(c.label) ? "1080p" : /720/i.test(c.label) ? "720p" : "HD",
+            info: c.label || title,
+            url: resolved.url,
+            headers: resolved.headers
+          });
+        }
+      }
+    }
 
     return streams;
-  } catch (error) {
-    console.error("[UHDMovies Error]:", error.message);
+  } catch (err) {
+    console.error("[UHDMovies]:", err.message);
     return [];
   }
 }
