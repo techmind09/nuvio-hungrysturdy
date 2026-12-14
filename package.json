@@ -1,0 +1,14 @@
+{
+  "name": "moviefox-local",
+  "version": "1.6.2",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "axios": "^1.16.1",
+    "cheerio": "^1.2.0",
+    "express": "^4.22.3",
+    "stremio-addon-sdk": "^1.6.10"
+  }
+}
