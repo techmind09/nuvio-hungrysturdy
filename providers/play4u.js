@@ -28,23 +28,14 @@ const PLAY4U_CATEGORIES = [
   { key: "horror", label: "Play4u Horror", type: "movie", filter: { genre: "horror" } },
   { key: "mystery", label: "Play4u Mystery", type: "movie", filter: { genre: "mystery" } },
   { key: "romance", label: "Play4u Romance", type: "movie", filter: { genre: "romance" } },
-  { key: "scifi", label: "Play4u Sci-Fi", type: "series", filter: { genre: "science-fiction" } },
+  { key: "scifi", label: "Play4u Sci-Fi", type: "series", filter: { genre: "sci-fi-fantasy" } },
   { key: "thriller", label: "Play4u Thriller", type: "movie", filter: { genre: "thriller" } },
   { key: "war", label: "Play4u War", type: "movie", filter: { genre: "war" } }
 ];
 
 let play4uBaseUrl = "https://play4u.org";
 
-async function refreshPlay4uDomain() {
-  try {
-    const { data } = await axios.get(FIREBASE_RTDB_URL, { timeout: 4500 });
-    const d = data?.play4u || data?.play4u_url || data?.play4u_domain;
-    if (typeof d === "string" && d.includes("play4u")) {
-      play4uBaseUrl = d.replace(/\/+$/, "");
-    }
-  } catch {}
-  return play4uBaseUrl;
-}
+async function refreshPlay4uDomain() { return play4uBaseUrl; }
 
 function unseal(value, key = DEFAULT_SEAL_KEY) {
   if (!value || typeof value !== "string") return "";
@@ -230,7 +221,9 @@ async function getPlay4uMeta(type, rawId) {
   if (!encodedPath) return null;
   const watchPath = decodeURIComponent(encodedPath);
   const base = await refreshPlay4uDomain();
+  if (!/^\/(?![\/\\])/.test(watchPath)) return null;
   const pageUrl = usableLink(base, watchPath);
+  if (new URL(pageUrl).origin !== base) return null;
   if (!pageUrl) return null;
 
   try {
@@ -377,3 +370,5 @@ module.exports = {
   getPlay4uMeta,
   resolvePlay4uStreams
 };
+
+
