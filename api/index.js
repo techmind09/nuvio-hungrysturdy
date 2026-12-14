@@ -1,412 +1,199 @@
 const express = require("express");
 const { addonBuilder, getRouter } = require("stremio-addon-sdk");
 const axios = require("axios");
-
-const uhdMovies = require("../providers/uhdmovies");
-const streamPlay = require("../providers/streamplay");
-const streamHubOne = require("../providers/streamhubone");
-const netNaija = require("../providers/netnaija");
-const movieBox = require("../providers/moviebox");
+const sflix = require("../providers/sflix");
+const netnaijabox = require("../providers/netnaijabox");
+const play4u = require("../providers/play4u");
 
 const CINEMETA_BASE = "https://v3-cinemeta.strem.io";
 
-const MOVIE_GENRES = [
-  "All",
-  "Action",
-  "Adventure",
-  "Animation",
-  "Comedy",
-  "Crime",
-  "Documentary",
-  "Drama",
-  "Family",
-  "Fantasy",
-  "History",
-  "Horror",
-  "Mystery",
-  "Romance",
-  "Sci-Fi",
-  "Thriller"
-];
-
-const SERIES_GENRES = [
-  "All",
-  "Action",
-  "Adventure",
-  "Animation",
-  "Comedy",
-  "Crime",
-  "Drama",
-  "Family",
-  "Fantasy",
-  "Horror",
-  "Mystery",
-  "Sci-Fi",
-  "Thriller"
-];
-
 const manifest = {
   id: "com.hungrysturdy.moviefox",
-  version: "1.3.0",
+  version: "1.6.0",
   name: "MovieFox",
-  description: "Complete MovieFox categories, metadata, and multi-server stream fetcher",
+  description: "Sflix, NetNaija-box, and Play4u categories, metadata, and multi-server streams",
   resources: ["catalog", "meta", "stream"],
-  types: ["movie", "series"],
-  idPrefixes: ["tt"],
+  types: ["movie", "series", "tv"],
+  idPrefixes: ["sflix:", "nnb:", "p4u:", "tt"],
   catalogs: [
-    // --- MOVIE CATEGORIES ---
-    {
-      type: "movie",
-      id: "moviefox-movies-popular",
-      name: "MovieFox Popular Movies",
-      extra: [
-        { name: "genre", isRequired: false, options: MOVIE_GENRES },
-        { name: "search", isRequired: false },
-        { name: "skip", isRequired: false }
-      ]
-    },
-    {
-      type: "movie",
-      id: "moviefox-movies-hindi",
-      name: "MovieFox Hindi & Bollywood",
+    // NetNaija-box + Live Sports categories
+    ...netnaijabox.NETNAIJA_CATEGORIES.map((c) => ({
+      type: c.type,
+      id: `nnb-${c.key}`,
+      name: c.label,
       extra: [
         { name: "search", isRequired: false },
         { name: "skip", isRequired: false }
       ]
-    },
-    {
-      type: "movie",
-      id: "moviefox-movies-south",
-      name: "MovieFox South & Regional",
-      extra: [
-        { name: "search", isRequired: false },
-        { name: "skip", isRequired: false }
-      ]
-    },
-    {
-      type: "movie",
-      id: "moviefox-movies-action",
-      name: "MovieFox Action & Thriller",
-      extra: [
-        { name: "search", isRequired: false },
-        { name: "skip", isRequired: false }
-      ]
-    },
-    {
-      type: "movie",
-      id: "moviefox-movies-horror",
-      name: "MovieFox Horror & Mystery",
-      extra: [
-        { name: "search", isRequired: false },
-        { name: "skip", isRequired: false }
-      ]
-    },
-    {
-      type: "movie",
-      id: "moviefox-movies-anime",
-      name: "MovieFox Anime & Animation",
-      extra: [
-        { name: "search", isRequired: false },
-        { name: "skip", isRequired: false }
-      ]
-    },
+    })),
 
-    // --- SERIES CATEGORIES ---
-    {
-      type: "series",
-      id: "moviefox-series-popular",
-      name: "MovieFox Popular Series",
-      extra: [
-        { name: "genre", isRequired: false, options: SERIES_GENRES },
-        { name: "search", isRequired: false },
-        { name: "skip", isRequired: false }
-      ]
-    },
-    {
-      type: "series",
-      id: "moviefox-series-hindi",
-      name: "MovieFox Hindi Web Series",
+    // Play4u categories
+    ...play4u.PLAY4U_CATEGORIES.map((c) => ({
+      type: c.type,
+      id: `p4u-${c.key}`,
+      name: c.label,
       extra: [
         { name: "search", isRequired: false },
         { name: "skip", isRequired: false }
       ]
-    },
-    {
-      type: "series",
-      id: "moviefox-series-scifi",
-      name: "MovieFox Sci-Fi & Fantasy Series",
+    })),
+
+    // Sflix categories
+    ...Object.entries(sflix.SFLIX_CATEGORIES).map(([key, cfg]) => ({
+      type: cfg.type,
+      id: `sflix-${key}`,
+      name: cfg.label,
       extra: [
         { name: "search", isRequired: false },
         { name: "skip", isRequired: false }
       ]
-    },
-    {
-      type: "series",
-      id: "moviefox-series-crime",
-      name: "MovieFox Crime & Drama Series",
-      extra: [
-        { name: "search", isRequired: false },
-        { name: "skip", isRequired: false }
-      ]
-    },
-    {
-      type: "series",
-      id: "moviefox-series-anime",
-      name: "MovieFox Anime Series",
-      extra: [
-        { name: "search", isRequired: false },
-        { name: "skip", isRequired: false }
-      ]
-    }
+    }))
   ]
 };
 
 const builder = new addonBuilder(manifest);
 
-function mapMetaItem(m, fallbackType) {
-  return {
-    id: m.id,
-    type: m.type || fallbackType,
-    name: m.name,
-    poster: m.poster,
-    posterShape: m.posterShape || "poster",
-    background: m.background,
-    logo: m.logo,
-    description: m.description,
-    releaseInfo: m.releaseInfo,
-    imdbRating: m.imdbRating,
-    genres: m.genres
-  };
-}
-
-async function fetchCinemeta(type, { genre, search, skip } = {}) {
-  const skipNum = Number(skip) || 0;
-  let path = `/catalog/${type}/top.json`;
-
-  if (search && search.trim()) {
-    path = `/catalog/${type}/top/search=${encodeURIComponent(search.trim())}.json`;
-  } else if (genre && genre !== "All") {
-    path = `/catalog/${type}/top/genre=${encodeURIComponent(genre)}.json`;
-  } else if (skipNum > 0) {
-    path = `/catalog/${type}/top/skip=${skipNum}.json`;
-  }
-
-  const { data } = await axios.get(`${CINEMETA_BASE}${path}`, { timeout: 7000 });
-  return Array.isArray(data?.metas) ? data.metas.map((m) => mapMetaItem(m, type)) : [];
-}
-
-async function getFullMetaFromCinemeta(type, imdbId) {
-  const { data } = await axios.get(`${CINEMETA_BASE}/meta/${type}/${imdbId}.json`, {
-    timeout: 7000
-  });
-  return data?.meta || null;
-}
-
-// CATALOG HANDLER: Har category ke liye items load karega
-builder.defineCatalogHandler(async ({ type, id, extra = {} }) => {
+builder.defineCatalogHandler(async ({ id, extra = {} }) => {
   try {
-    switch (id) {
-      case "moviefox-movies-hindi":
-        return {
-          metas: await fetchCinemeta("movie", {
-            search: extra.search || "Hindi",
-            skip: extra.skip
-          })
-        };
+    const sid = String(id || "");
 
-      case "moviefox-movies-south":
-        return {
-          metas: await fetchCinemeta("movie", {
-            search: extra.search || "Tamil",
-            skip: extra.skip
-          })
-        };
-
-      case "moviefox-movies-action":
-        return {
-          metas: await fetchCinemeta("movie", {
-            genre: extra.search ? undefined : "Action",
-            search: extra.search,
-            skip: extra.skip
-          })
-        };
-
-      case "moviefox-movies-horror":
-        return {
-          metas: await fetchCinemeta("movie", {
-            genre: extra.search ? undefined : "Horror",
-            search: extra.search,
-            skip: extra.skip
-          })
-        };
-
-      case "moviefox-movies-anime":
-        return {
-          metas: await fetchCinemeta("movie", {
-            genre: extra.search ? undefined : "Animation",
-            search: extra.search,
-            skip: extra.skip
-          })
-        };
-
-      case "moviefox-series-hindi":
-        return {
-          metas: await fetchCinemeta("series", {
-            search: extra.search || "Hindi",
-            skip: extra.skip
-          })
-        };
-
-      case "moviefox-series-scifi":
-        return {
-          metas: await fetchCinemeta("series", {
-            genre: extra.search ? undefined : "Sci-Fi",
-            search: extra.search,
-            skip: extra.skip
-          })
-        };
-
-      case "moviefox-series-crime":
-        return {
-          metas: await fetchCinemeta("series", {
-            genre: extra.search ? undefined : "Crime",
-            search: extra.search,
-            skip: extra.skip
-          })
-        };
-
-      case "moviefox-series-anime":
-        return {
-          metas: await fetchCinemeta("series", {
-            genre: extra.search ? undefined : "Animation",
-            search: extra.search,
-            skip: extra.skip
-          })
-        };
-
-      case "moviefox-movies-popular":
-      case "moviefox-series-popular":
-      default:
-        return {
-          metas: await fetchCinemeta(type, extra)
-        };
+    if (sid.startsWith("nnb-")) {
+      const catKey = sid.replace(/^nnb-/, "");
+      return { metas: await netnaijabox.fetchCategoryMetas(catKey, extra) };
     }
+
+    if (sid.startsWith("p4u-")) {
+      const catKey = sid.replace(/^p4u-/, "");
+      return { metas: await play4u.fetchPlay4uCatalog({ ...extra, catKey }) };
+    }
+
+    if (sid.startsWith("sflix-")) {
+      const catKey = sid.replace(/^sflix-/, "");
+      return { metas: await sflix.fetchCategoryMetas(catKey, extra) };
+    }
+
+    return { metas: [] };
   } catch (err) {
     console.error("[Catalog Error]:", err.message);
     return { metas: [] };
   }
 });
 
-// META HANDLER: Details + Series episodes return karega
 builder.defineMetaHandler(async ({ type, id }) => {
   try {
-    const meta = await getFullMetaFromCinemeta(type, id);
-    if (!meta || !meta.id) return { meta: null };
+    const sid = String(id || "");
 
-    return {
-      meta: {
-        id: meta.id,
-        type: meta.type || type,
-        name: meta.name,
-        poster: meta.poster,
-        posterShape: meta.posterShape || "poster",
-        background: meta.background,
-        logo: meta.logo,
-        description: meta.description,
-        releaseInfo: meta.releaseInfo,
-        year: meta.year,
-        imdbRating: meta.imdbRating,
-        genres: meta.genres,
-        runtime: meta.runtime,
-        director: meta.director,
-        cast: meta.cast,
-        country: meta.country,
-        videos: Array.isArray(meta.videos) ? meta.videos : undefined
-      }
-    };
+    if (sid.startsWith("nnb:")) {
+      const m = await netnaijabox.getNetNaijaMeta(type, sid);
+      return { meta: m || null };
+    }
+
+    if (sid.startsWith("p4u:")) {
+      const m = await play4u.getPlay4uMeta(type, sid);
+      return { meta: m || null };
+    }
+
+    if (sid.startsWith("sflix:")) {
+      const m = await sflix.getSflixMeta(type, sid);
+      return { meta: m || null };
+    }
+
+    const { data } = await axios.get(`${CINEMETA_BASE}/meta/${type}/${sid}.json`, {
+      timeout: 6500
+    });
+    return { meta: data?.meta || null };
   } catch (err) {
     console.error("[Meta Error]:", err.message);
     return { meta: null };
   }
 });
 
-// STREAM HANDLER: Saare servers se parallel streams fetch karega
 builder.defineStreamHandler(async ({ type, id }) => {
   try {
-    const [imdbId, season, episode] = id.split(":");
-    const meta = await getFullMetaFromCinemeta(type, imdbId);
-    if (!meta?.name) return { streams: [] };
+    const sid = String(id || "");
+    let rawStreams = [];
 
-    const context = {
-      type,
-      imdbId,
-      title: meta.name,
-      year: meta.year ? String(meta.year).split("–")[0] : "",
-      season: season ? Number(season) : null,
-      episode: episode ? Number(episode) : null
-    };
+    if (sid.startsWith("nnb:")) {
+      rawStreams = await netnaijabox.resolveNetNaijaStreams(sid);
+    } else if (sid.startsWith("p4u:")) {
+      rawStreams = await play4u.resolvePlay4uStreams(sid);
+    } else if (sid.startsWith("sflix:")) {
+      rawStreams = await sflix.resolveFromSflixId(sid);
+    } else if (sid.startsWith("tt")) {
+      const [imdbId] = sid.split(":");
+      const { data } = await axios.get(`${CINEMETA_BASE}/meta/${type}/${imdbId}.json`, {
+        timeout: 6000
+      });
+      const title = data?.meta?.name;
 
-    const servers = [
-      { name: "UHDMovies", fn: uhdMovies.getStreams },
-      { name: "StreamPlay", fn: streamPlay.getStreams },
-      { name: "StreamHubOne", fn: streamHubOne.getStreams },
-      { name: "NetNaija", fn: netNaija.getStreams },
-      { name: "MovieBox", fn: movieBox.getStreams }
-    ];
+      if (title) {
+        const [nnbHits, p4uHits, sflixHits] = await Promise.allSettled([
+          netnaijabox.fetchCategoryMetas("trending_movies", { search: title }),
+          play4u.fetchPlay4uCatalog({ search: title }),
+          sflix.fetchCategoryMetas("featured", { search: title })
+        ]);
 
-    const results = await Promise.allSettled(
-      servers.map((srv) =>
-        Promise.race([
-          srv.fn(context),
-          new Promise((_, reject) => setTimeout(() => reject(new Error(`${srv.name} timeout`)), 7500))
-        ])
-      )
-    );
+        const tasks = [];
 
-    const collected = [];
-    results.forEach((res, idx) => {
-      const fallbackServer = servers[idx].name;
-      if (res.status === "fulfilled" && Array.isArray(res.value)) {
-        for (const item of res.value) {
-          if (item && typeof item.url === "string" && item.url.startsWith("http")) {
-            collected.push({
-              ...item,
-              provider: item.provider || fallbackServer,
-              server: item.server || item.provider || fallbackServer
-            });
-          }
+        const nnbFirst = nnbHits.status === "fulfilled" ? nnbHits.value?.[0] : null;
+        if (nnbFirst) {
+          tasks.push(
+            netnaijabox.getNetNaijaMeta(nnbFirst.type, nnbFirst.id).then((m) => {
+              const target = m?._movieStreamId || m?.videos?.[0]?.id;
+              return target ? netnaijabox.resolveNetNaijaStreams(target) : [];
+            })
+          );
         }
-      }
-    });
 
-    // Duplicate URLs remove karein
+        const p4uFirst = p4uHits.status === "fulfilled" ? p4uHits.value?.[0] : null;
+        if (p4uFirst) {
+          tasks.push(
+            play4u.getPlay4uMeta(p4uFirst.type, p4uFirst.id).then((m) => {
+              const target = m?._movieStreamId || m?.videos?.[0]?.id;
+              return target ? play4u.resolvePlay4uStreams(target) : [];
+            })
+          );
+        }
+
+        const sflixFirst = sflixHits.status === "fulfilled" ? sflixHits.value?.[0] : null;
+        if (sflixFirst) {
+          tasks.push(
+            sflix.getSflixMeta(sflixFirst.type, sflixFirst.id).then((m) => {
+              const target = m?._movieStreamId || m?.videos?.[0]?.id;
+              return target ? sflix.resolveFromSflixId(target) : [];
+            })
+          );
+        }
+
+        const resolvedGroups = await Promise.allSettled(tasks);
+        rawStreams = resolvedGroups
+          .filter((r) => r.status === "fulfilled" && Array.isArray(r.value))
+          .flatMap((r) => r.value);
+      }
+    }
+
     const seenUrls = new Set();
-    const uniqueStreams = collected.filter((item) => {
-      if (seenUrls.has(item.url)) return false;
-      seenUrls.add(item.url);
-      return true;
-    });
+    const streams = [];
 
-    const streams = uniqueStreams.map((item) => ({
-      name: `${item.server}\n${item.quality || "HD"}`,
-      title: [
-        item.title || meta.name,
-        item.audio ? `Audio: ${item.audio}` : "",
-        item.size ? `Size: ${item.size}` : "",
-        item.info || ""
-      ]
-        .filter(Boolean)
-        .join(" • "),
-      url: item.url,
-      behaviorHints: {
-        notWebReady: true,
-        proxyHeaders: {
-          request: item.headers || {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    for (const item of rawStreams) {
+      if (!item?.url || typeof item.url !== "string" || !item.url.startsWith("http")) continue;
+      if (seenUrls.has(item.url)) continue;
+      seenUrls.add(item.url);
+
+      streams.push({
+        name: `${item.server || item.provider || "Server"}\n${item.quality || "HD"}`,
+        title: item.info || item.provider || "MovieFox Stream",
+        url: item.url,
+        behaviorHints: {
+          notWebReady: true,
+          proxyHeaders: {
+            request: item.headers || {
+              "User-Agent": "Mozilla/5.0"
+            }
           }
         }
-      }
-    }));
+      });
+    }
 
     return { streams };
   } catch (err) {
@@ -422,7 +209,7 @@ app.get("/", (req, res) => {
   res.send(`
     <html>
       <body style="font-family:sans-serif;background:#0f0f0f;color:#fff;text-align:center;padding:50px;">
-        <h2>MovieFox Stremio Add-on v1.3.0</h2>
+        <h2>MovieFox Stremio Add-on v1.6.0</h2>
         <p>Manifest URL: <code>https://${host}/manifest.json</code></p>
         <a href="stremio://${host}/manifest.json"
            style="display:inline-block;margin-top:16px;padding:12px 24px;background:#7b5bf5;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">
