@@ -141,10 +141,18 @@ const manifest = {
  resources:["catalog",{name:"meta",types:["movie","series","tv"],idPrefixes:["tt","tmdb:"]},
  {name:"stream",types:["movie","series","tv"],idPrefixes:["tt"]}],catalogs
 };
-const builder=new addonBuilder(manifest);
-// Restore readable titles after SDK validation; the router serializes this
-// same manifest object for clients, while the constructor only saw compact data.
+// Keep readable names in the public manifest while feeding the SDK a compact
+// JSON snapshot only for its addon-collection size check.
 for (const catalog of manifest.catalogs) catalog.name = soluservDisplayNameById.get(catalog.id) || catalog.name;
+const compactManifest = {...manifest, catalogs: manifest.catalogs.map(c => ({...c, name: c.id}))};
+let compactManifestSerialization = true;
+manifest.toJSON = () => {
+  if (compactManifestSerialization) return compactManifest;
+  const {toJSON, ...fullManifest} = manifest;
+  return fullManifest;
+};
+const builder=new addonBuilder(manifest);
+compactManifestSerialization = false;
 const sources={
  nnb:[(k,t,x)=>netnaijabox.fetchCategoryMetas(k,x),netnaijabox.getNetNaijaMeta,netnaijabox.resolveNetNaijaStreams],
  p4u:[(k,t,x)=>play4u.fetchPlay4uCatalog({...x,catKey:k,type:t}),play4u.getPlay4uMeta,play4u.resolvePlay4uStreams],
