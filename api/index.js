@@ -3,6 +3,7 @@ const { addonBuilder, getRouter } = require("stremio-addon-sdk");
 const axios = require("axios");
 
 const CINEMETA_BASE = "https://v3-cinemeta.strem.io";
+const SOLUSERV_BASE = "https://apps.soluserv.es/stremio_catalog_plus/c.8e2ce47b1df7502fd7c8f45140d5eb89691d641a";
 
 // Literal imports allow the deployment bundler to trace all providers.
 const sflix = require("../providers/sflix");
@@ -24,6 +25,21 @@ const catalogs = [
   ...Object.entries(sflix.SFLIX_CATEGORIES).map(([key, c]) => ({ type: c.type, id: "sflix-" + key, name: c.label }))
 ];
 
+// Soluserv is a catalog-only addon. Its IMDb IDs are intentionally kept
+// unchanged so the existing MovieFox resolver can return every matching
+// server for the same title.
+const soluservCatalogs = [
+  ["movie", "global_movie_popular_global_cv24_9e1c0776f7", "Soluserv Movies · Popular · GLOBAL"],
+  ["movie", "global_movie_top_global_cv24_9e1c0776f7", "Soluserv Movies · Top Rated · GLOBAL"],
+  ["series", "global_series_popular_global_cv24_9e1c0776f7", "Soluserv Series · Popular · GLOBAL"],
+  ["series", "asian_series_korean_asian_cv24_9e1c0776f7", "Soluserv Series · Korean · ASIAN WORLD"],
+  ["movie", "search_movie_cv24_9e1c0776f7", "Soluserv Search Movies"],
+  ["series", "search_series_cv24_9e1c0776f7", "Soluserv Search Series"]
+].map(([type, key, name]) => ({type, id: "soluserv-" + key, name,
+  extra: [{name: key.startsWith("search_") ? "search" : "skip", isRequired: key.startsWith("search_")}] 
+}));
+catalogs.push(...soluservCatalogs);
+
 if (!catalogs.length) throw Error("No MovieFox catalogs loaded");
 // Keep the manifest compact and advertise search once per provider and type.
 const priority = ["nnb-hindi_dub_movies","nnb-hindi_dub_series","p4u-bollywood","nnb-south_indian","sflix-trending","p4u-movies","nnb-top_series","p4u-series","sflix-anime","p4u-hollywood","nnb-live"];
@@ -31,6 +47,7 @@ const order = c => priority.includes(c.id) ? priority.indexOf(c.id) : 100;
 catalogs.sort((a,b)=>order(a)-order(b));
 const searchRows = new Set(["nnb-trending_movies","nnb-top_series","p4u-movies","p4u-series","sflix-featured","sflix-top_series"]);
 for (const c of catalogs) {
+  if(c.id.startsWith("soluserv-")) continue;
   if(c.id.startsWith("nnb-")) c.name=c.name.replace(/^NetNaija /,"MovieFox ");
   c.extra = c.type==="tv" ? [] : [{name:"skip"}];
   if(searchRows.has(c.id)) c.extra.push({name:"search"});
@@ -56,12 +73,12 @@ const legacy = {
 catalogs.unshift(...browse.map(([id,type,name,options])=>({
   id,type,name,extra:[{name:"genre",options},{name:"skip"}]
 })));
-const prefixes = ["nnb:", "p4u:", "sflix:"];
+const prefixes = ["nnb:", "p4u:", "sflix:", "tt", "tmdb:"];
 const manifest = {
  id: hosted ? "com.hungrysturdy.moviefox" : "com.hungrysturdy.moviefox.local",
  version: "1.10.0",
- name: hosted ? "MovieFox" : "MovieFox Local",
- description: catalogs.length + " categories with MovieFox and Sflix genre filters." +
+ name: hosted ? "Soluserv · MovieFox" : "Soluserv · MovieFox Local",
+ description: catalogs.length + " categories from Soluserv with matching MovieFox servers." +
    (hosted ? "" : " Requires MovieFox Local running on this PC."),
  types:["movie","series","tv"],
  resources:["catalog",{name:"meta",types:["movie","series","tv"],idPrefixes:prefixes},
@@ -145,6 +162,15 @@ async function fetchCatalog(src,key,type,extra){
   if(primary?.some(m=>m.type===type && m.id && m.name))return primary;
   return alternateCatalog(key,type,extra);
 }
+async function fetchSoluservCatalog(id, type, extra) {
+ const path=id.slice("soluserv-".length);
+ const params=new URLSearchParams();
+ if(extra.search) params.set("search",String(extra.search).slice(0,140));
+ if(extra.genre) params.set("genre",String(extra.genre));
+ if(Number(extra.skip)>0) params.set("skip",String(Math.max(0,Math.floor(Number(extra.skip)))));
+ const {data}=await axios.get(`${SOLUSERV_BASE}/catalog/${type}/${encodeURIComponent(path)}.json?${params}`,{timeout:10000});
+ return Array.isArray(data?.metas)?data.metas:[];
+}
 // Filter the Sflix entries by their own genre tags, including series tags.
 async function sflixPage(key) {
  const url=sflix.SFLIX_CATEGORIES[key].url;
@@ -206,6 +232,7 @@ builder.defineCatalogHandler(async({type,id,extra={}})=>{
  if(menu && genre && !menu[3].includes(genre))return {metas:[]};
  if(search && !searchRows.has(id) && !menu)return {metas:[]};
  const rows=await cached(JSON.stringify([type,id,genre,search,skip]),()=>limited(async()=>{
+   if(src==="soluserv")return fetchSoluservCatalog(id,type,{skip,search,genre});
    if(!menu)return fetchCatalog(src,key,type,{skip,search});
    if(search)return sources[src==="mf"?"p4u":"sflix"][0](type==="movie"?"movies":"top_series",type,{search,skip});
    if(src==="sflix")return sflixByGenre(type,genre,skip);
@@ -220,7 +247,15 @@ function getMeta(type,id){
  if(!Object.hasOwn(sources,src) || !manifest.types.includes(type))return null;
  return cached("meta:"+type+":"+id,()=>sources[src][1](type,id),120000);
 }
+async function getSoluservMeta(type,id){
+ const {data}=await axios.get(`${SOLUSERV_BASE}/meta/${type}/${encodeURIComponent(id)}.json`,{timeout:9000});
+ return data?.meta||null;
+}
 builder.defineMetaHandler(async({type,id})=>{
+ if(/^(tt\d+|tmdb:(movie|series):)/.test(id)) {
+   const remote=await cached("soluserv-meta:"+type+":"+id,()=>getSoluservMeta(type,id).catch(()=>null),120000);
+   if(remote)return {meta:remote};
+ }
  const m=await getMeta(type,id);
  if(!m)return {meta:null};
  const {_movieStreamId, _livePayload, ...meta}=m;
