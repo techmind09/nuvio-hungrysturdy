@@ -31,16 +31,37 @@ const order = c => priority.includes(c.id) ? priority.indexOf(c.id) : 100;
 catalogs.sort((a,b)=>order(a)-order(b));
 const searchRows = new Set(["nnb-trending_movies","nnb-top_series","p4u-movies","p4u-series","sflix-featured","sflix-top_series"]);
 for (const c of catalogs) {
-  if(hosted && c.id.startsWith("nnb-") && c.type!=="tv") c.name=c.name.replace(/^NetNaija /,"MovieFox ");
+  if(c.id.startsWith("nnb-")) c.name=c.name.replace(/^NetNaija /,"MovieFox ");
   c.extra = c.type==="tv" ? [] : [{name:"skip"}];
   if(searchRows.has(c.id)) c.extra.push({name:"search"});
 }
+// Stremio Discover uses the optional genre extra on these four catalogs.
+const movieGenres = ["Action","Adventure","Animation","Comedy","Crime","Drama","Family","Fantasy","History","Horror","Mystery","Romance","Sci-Fi","Thriller","War"];
+const seriesGenres = ["Action","Animation","Comedy","Crime","Drama","Family","Mystery","Reality","Sci-Fi","War"];
+const browse = [
+  ["mf-movies","movie","MovieFox Movies",[...movieGenres,"Music"]],
+  ["sflix-movies","movie","Sflix Movies",movieGenres],
+  ["mf-series","series","MovieFox Series",seriesGenres],
+  ["sflix-series","series","Sflix Series",["Action","Adventure","Animation","Anime","Comedy","Crime","Drama","Family","Fantasy","History","Horror","Mystery","Reality","Romance","Sci-Fi","Thriller"]]
+];
+const legacy = {
+ "mf-trending-movies":"nnb-trending_movies", "mf-popular-movies":"p4u-movies", "mf-in-cinema":"nnb-cinema",
+ "mf-hindi-movies":"p4u-bollywood", "mf-south-movies":"nnb-south_indian","mf-hollywood-movies":"p4u-hollywood",
+ "mf-punjabi-movies":"nnb-new_punjabi", "mf-bengali-movies":"nnb-new_bengali", "mf-action-movies":"p4u-action",
+ "mf-horror-movies":"p4u-horror", "mf-comedy-movies":"p4u-comedy", "mf-romance-movies":"p4u-romance",
+ "mf-top-series":"nnb-top_series", "mf-hindi-series":"nnb-indian_drama", "mf-anime-series":"nnb-anime",
+ "mf-asian-drama":"nnb-asian_drama", "mf-turkish-drama":"nnb-turkish_drama", "mf-western-tv":"nnb-western_tv",
+ "mf-reality-tv":"nnb-reality_tv", "mf-live-sports":"nnb-live"
+};
+catalogs.unshift(...browse.map(([id,type,name,options])=>({
+  id,type,name,extra:[{name:"genre",options},{name:"skip"}]
+})));
 const prefixes = ["nnb:", "p4u:", "sflix:"];
 const manifest = {
  id: hosted ? "com.hungrysturdy.moviefox" : "com.hungrysturdy.moviefox.local",
- version: "1.6.4",
+ version: "1.10.0",
  name: hosted ? "MovieFox" : "MovieFox Local",
- description: catalogs.length + " categories from NetNaija, Play4u and Sflix." +
+ description: catalogs.length + " categories with MovieFox and Sflix genre filters." +
    (hosted ? "" : " Requires MovieFox Local running on this PC."),
  types:["movie","series","tv"],
  resources:["catalog",{name:"meta",types:["movie","series","tv"],idPrefixes:prefixes},
@@ -124,17 +145,73 @@ async function fetchCatalog(src,key,type,extra){
   if(primary?.some(m=>m.type===type && m.id && m.name))return primary;
   return alternateCatalog(key,type,extra);
 }
+// Filter the Sflix entries by their own genre tags, including series tags.
+async function sflixPage(key) {
+ const url=sflix.SFLIX_CATEGORIES[key].url;
+ const {data}=await axios.get(url,{timeout:8500,headers:{"User-Agent":"Mozilla/5.0",Referer:"https://sflix.film/"}});
+ const $=require("cheerio").load(data);
+ const a=JSON.parse($("script#__NUXT_DATA__").html()||"[]");
+ const titles=new Map();
+ for(const row of a){
+   if(!row?.detailPath || !row.genre || !row.subjectId || !row.title)continue;
+   const type=a[row.subjectType]===1?"movie":a[row.subjectType]===2?"series":null;
+   const path=a[row.detailPath], sid=a[row.subjectId], name=a[row.title];
+   if(!type || !sid || !path || typeof name!=="string" || !name.trim() || a[row.isPornographic]===true)continue;
+   const poster=a[a[row.cover]?.url];
+   const id=["sflix",type,sid,path].join(":");
+   const genres=String(a[row.genre]||"").split(",").map(g=>g.trim()).filter(Boolean);
+   const year=String(a[row.releaseDate]||"").slice(0,4);
+   titles.set(id,{id,type,name,genres,poster:typeof poster==="string"?poster:undefined,releaseInfo:/^\d{4}$/.test(year)?year:undefined});
+ }
+ return [...titles.values()];
+}
+async function sflixByGenre(type,genre,skip){
+ const getPage=k=>cached("sf:"+k,()=>sflixPage(k),600000);
+ const tag=genre==="Reality"?"Reality-TV":genre;
+ const select=arr=>(arr||[]).filter(m=>m.type===type && (!tag || m.genres.some(g=>norm(g)===norm(tag))));
+ let rows=select(await getPage("featured"));
+ if(!rows.length){
+   const keys=type==="movie"?["popular_movies","bollywood","hollywood","cinema"]:["top_series","kdrama","western_tv","anime"];
+   rows=select((await Promise.all(keys.map(getPage))).flat().filter(Boolean));
+ }
+ return [...new Map(rows.map(m=>[m.id,m])).values()].slice(skip,skip+50);
+}
+async function movieFoxByGenre(type,genre,skip){
+ const slug=type==="series"?{"Action":"action-adventure","Sci-Fi":"sci-fi-fantasy","War":"war-politics"}:{"Sci-Fi":"science-fiction"};
+ const key=slug[genre]||genre.toLowerCase();
+ const {data}=await axios.get("https://play4u.org/api/search.php",{
+   params:{q:"",type,genre:key,page:1+Math.floor(skip/24),per_page:24},timeout:7500
+ });
+ return (data?.items||[]).filter(r=>r.media_type===type && r.title && r.genre_slugs?.includes(key) &&
+    /^\/(?![\/\\])/.test(r.watch||"")).map(r=>({
+     type,id:"p4u:"+type+":"+encodeURIComponent(r.watch),name:r.title,genres:r.genre_names||[genre],
+     poster:r.poster_url?new URL(r.poster_url,"https://play4u.org").href:undefined,
+     description:r.overview||undefined,releaseInfo:r.year?String(r.year):undefined
+   }));
+}
 builder.defineCatalogHandler(async({type,id,extra={}})=>{
- // Older Stremio installations may still request the two original hosted rows.
- if(id==="mf-movies")id="nnb-trending_movies";
- if(id==="mf-series")id="nnb-top_series";
+ const search=String(extra.search||"").trim().slice(0,140);
+ const skip=Math.max(0,Math.floor(Number(extra.skip)||0));
+ if(skip>5000)return {metas:[]};
+ const requested=String(extra.genre||"").trim();
+ const genre=requested==="All"?"":requested;
+ if(Object.hasOwn(legacy,id)){
+   if(genre) id="mf-"+(type==="movie"?"movies":"series");
+   else id=legacy[id];
+ }
  const c=catalogs.find(c=>c.id===id&&c.type===type);
  if(!c)return {metas:[]};
  const [src,key]=id.split("-");
- const search=String(extra.search||"").trim().slice(0,140);
- const skip=Math.max(0, Math.floor(Number(extra.skip)||0));
- if(skip>5000 || (search && !searchRows.has(id)))return {metas:[]};
- const rows=await cached(JSON.stringify([type,id,search,skip]),()=>limited(()=>fetchCatalog(src,key,type,{skip,search})),type==="tv"?60000:300000);
+ const menu=browse.find(b=>b[0]===id);
+ if(menu && genre && !menu[3].includes(genre))return {metas:[]};
+ if(search && !searchRows.has(id) && !menu)return {metas:[]};
+ const rows=await cached(JSON.stringify([type,id,genre,search,skip]),()=>limited(async()=>{
+   if(!menu)return fetchCatalog(src,key,type,{skip,search});
+   if(search)return sources[src==="mf"?"p4u":"sflix"][0](type==="movie"?"movies":"top_series",type,{search,skip});
+   if(src==="sflix")return sflixByGenre(type,genre,skip);
+   if(!genre)return sources.p4u[0](type==="movie"?"movies":"series",type,{skip});
+   return movieFoxByGenre(type,genre,skip);
+ }),type==="tv"?60000:300000);
  const metas=(rows||[]).filter(m=>m.type===type&&m.id&&m.name);
  return {metas,cacheMaxAge:metas.length?180:15};
 });
