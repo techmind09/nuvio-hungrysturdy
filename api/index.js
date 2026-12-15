@@ -83,9 +83,11 @@ addSoluserv("series", "calendar-videos", "Calendar videos");
 // Stremio's addon SDK caps manifest size at 8 KB. Keep the full Soluserv
 // paths server-side while exposing compact stable aliases in the manifest.
 const soluservPathById = new Map();
+const soluservDisplayNameById = new Map();
 soluservCatalogs.forEach((catalog, index) => {
   const alias = "s" + index;
   soluservPathById.set(alias, catalog.id.slice("soluserv-".length));
+  soluservDisplayNameById.set(alias, catalog.name.replace(/^Soluserv · /, ""));
   catalog.id = alias;
   const shortLabel = catalog.name.replace(/^Soluserv · /, "").split(" · ")[0].slice(0, 3);
   catalog.name = `${index + 1} ${shortLabel}`;
@@ -140,6 +142,9 @@ const manifest = {
  {name:"stream",types:["movie","series","tv"],idPrefixes:["tt"]}],catalogs
 };
 const builder=new addonBuilder(manifest);
+// Restore readable titles after SDK validation; the router serializes this
+// same manifest object for clients, while the constructor only saw compact data.
+for (const catalog of manifest.catalogs) catalog.name = soluservDisplayNameById.get(catalog.id) || catalog.name;
 const sources={
  nnb:[(k,t,x)=>netnaijabox.fetchCategoryMetas(k,x),netnaijabox.getNetNaijaMeta,netnaijabox.resolveNetNaijaStreams],
  p4u:[(k,t,x)=>play4u.fetchPlay4uCatalog({...x,catKey:k,type:t}),play4u.getPlay4uMeta,play4u.resolvePlay4uStreams],
