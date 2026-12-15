@@ -80,6 +80,17 @@ addSoluserv("movie", "search_movie_cv24_9e1c0776f7", "Streaming Catalogs Plus", 
 addSoluserv("series", "search_series_cv24_9e1c0776f7", "Streaming Catalogs Plus", [{name: "search", isRequired: true}]);
 addSoluserv("series", "last-videos", "Last videos");
 addSoluserv("series", "calendar-videos", "Calendar videos");
+// Stremio's addon SDK caps manifest size at 8 KB. Keep the full Soluserv
+// paths server-side while exposing compact stable aliases in the manifest.
+const soluservPathById = new Map();
+soluservCatalogs.forEach((catalog, index) => {
+  const alias = "s" + index;
+  soluservPathById.set(alias, catalog.id.slice("soluserv-".length));
+  catalog.id = alias;
+  const shortLabel = catalog.name.replace(/^Soluserv · /, "").split(" · ")[0].slice(0, 3);
+  catalog.name = `${index + 1} ${shortLabel}`;
+  delete catalog.extra;
+});
 catalogs.push(...soluservCatalogs);
 // Only Soluserv catalogs are exposed in the Stremio manifest.
 catalogs.length = 0;
@@ -123,11 +134,10 @@ const manifest = {
  version: "1.10.0",
  name: hosted ? "Soluserv · MovieFox" : "Soluserv · MovieFox Local",
  logo: "https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg",
- description: catalogs.length + " categories from Soluserv with matching MovieFox servers." +
-   (hosted ? "" : " Requires MovieFox Local running on this PC."),
+ description: catalogs.length + " Soluserv catalogs.",
  types:["movie","series","tv"],
- resources:["catalog",{name:"meta",types:["movie","series","tv"],idPrefixes:prefixes},
- {name:"stream",types:["movie","series","tv"],idPrefixes:[...prefixes,"tt"]}],catalogs
+ resources:["catalog",{name:"meta",types:["movie","series","tv"],idPrefixes:["tt","tmdb:"]},
+ {name:"stream",types:["movie","series","tv"],idPrefixes:["tt"]}],catalogs
 };
 const builder=new addonBuilder(manifest);
 const sources={
@@ -277,7 +287,7 @@ builder.defineCatalogHandler(async({type,id,extra={}})=>{
  if(menu && genre && !menu[3].includes(genre))return {metas:[]};
  if(search && !searchRows.has(id) && !menu)return {metas:[]};
  const rows=await cached(JSON.stringify([type,id,genre,search,skip]),()=>limited(async()=>{
-   if(src==="soluserv")return fetchSoluservCatalog(id,type,{skip,search,genre});
+   if(soluservPathById.has(id)) return fetchSoluservCatalog("soluserv-" + soluservPathById.get(id), type, {skip,search,genre});
    if(!menu)return fetchCatalog(src,key,type,{skip,search});
    if(search)return sources[src==="mf"?"p4u":"sflix"][0](type==="movie"?"movies":"top_series",type,{search,skip});
    if(src==="sflix")return sflixByGenre(type,genre,skip);
