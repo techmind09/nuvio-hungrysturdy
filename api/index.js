@@ -28,29 +28,58 @@ const catalogs = [
 // Soluserv is a catalog-only addon. Its IMDb IDs are intentionally kept
 // unchanged so the existing MovieFox resolver can return every matching
 // server for the same title.
-const soluservCatalogs = [
-  ["movie", "global_movie_in_theaters_50d_global_cv24_9e1c0776f7", "Soluserv Movies · Now Playing · GLOBAL"],
-  ["movie", "global_movie_popular_global_cv24_9e1c0776f7", "Soluserv Movies · Popular · GLOBAL"],
-  ["movie", "global_movie_top_global_cv24_9e1c0776f7", "Soluserv Movies · Top Rated · GLOBAL"],
-  ["series", "global_series_new_recent_global_cv24_9e1c0776f7", "Soluserv Series · New Releases · GLOBAL"],
-  ["series", "global_series_popular_global_cv24_9e1c0776f7", "Soluserv Series · Popular · GLOBAL"],
-  ["series", "global_series_top_global_cv24_9e1c0776f7", "Soluserv Series · Top Rated · GLOBAL"],
-  ["series", "asian_series_korean_asian_cv24_9e1c0776f7", "Soluserv Series · Korean · ASIAN WORLD"],
-  ["movie", "anime_movie_popular_anime_cv24_9e1c0776f7", "Soluserv Movies · Popular · ANIME"],
-  ["series", "anime_series_popular_anime_cv24_9e1c0776f7", "Soluserv Series · Popular · ANIME"],
-  ["movie", "provider_nfx_popular_cv24_9e1c0776f7", "Soluserv · Netflix · Movies · Popular"],
-  ["series", "provider_nfx_popular_cv24_9e1c0776f7", "Soluserv · Netflix · Series · Popular"],
-  ["movie", "provider_prv_popular_cv24_9e1c0776f7", "Soluserv · Prime Video · Movies · Popular"],
-  ["series", "provider_prv_popular_cv24_9e1c0776f7", "Soluserv · Prime Video · Series · Popular"],
-  ["movie", "provider_atv_popular_cv24_9e1c0776f7", "Soluserv · Apple TV · Movies · Popular"],
-  ["series", "provider_atv_popular_cv24_9e1c0776f7", "Soluserv · Apple TV · Series · Popular"],
-  ["movie", "provider_cru_crunchyroll_best_movies_cv24_9e1c0776f7", "Soluserv · Crunchyroll · Movies"],
-  ["series", "provider_cru_popular_cv24_9e1c0776f7", "Soluserv · Crunchyroll · Series · Popular"],
-  ["movie", "search_movie_cv24_9e1c0776f7", "Soluserv Search Movies"],
-  ["series", "search_series_cv24_9e1c0776f7", "Soluserv Search Series"]
-].map(([type, key, name]) => ({type, id: "soluserv-" + key, name,
-  extra: [{name: key.startsWith("search_") ? "search" : "skip", isRequired: key.startsWith("search_")}] 
-}));
+const soluservCatalogs = [];
+const addSoluserv = (type, key, name, extra = [{name: "skip"}]) =>
+  soluservCatalogs.push({type, id: "soluserv-" + key, name: "Soluserv · " + name, extra});
+const sortLabels = {popular: "Popular", top: "Top Rated", recent: "Most Recent", fresh: "New This Year"};
+function addPlatform(code, label, types, sorts) {
+  for (const type of types) for (const sort of sorts) {
+    const noun = type === "movie" ? "Movies" : "Series";
+    addSoluserv(type, `provider_${code}_${sort}_cv24_9e1c0776f7`, `${label} · ${noun} · ${sortLabels[sort]}`);
+  }
+}
+[
+  ["movie", "global_movie_in_theaters_50d_global_cv24_9e1c0776f7", "Movies · Now Playing · GLOBAL"],
+  ["movie", "global_movie_popular_global_cv24_9e1c0776f7", "Movies · Popular · GLOBAL"],
+  ["movie", "global_movie_top_global_cv24_9e1c0776f7", "Movies · Top Rated · GLOBAL"],
+  ["series", "global_series_popular_global_cv24_9e1c0776f7", "Series · Popular · GLOBAL"],
+  ["series", "global_series_top_global_cv24_9e1c0776f7", "Series · Top Rated · GLOBAL"],
+  ["movie", "local_movie_in_theaters_50d_local_cv24_9e1c0776f7", "Movies · Now Playing · LOCAL"],
+  ["movie", "local_movie_popular_local_cv24_9e1c0776f7", "Movies · Popular · LOCAL"],
+  ["movie", "local_movie_top_local_cv24_9e1c0776f7", "Movies · Top Rated · LOCAL"],
+  ["series", "global_series_new_recent_global_cv24_9e1c0776f7", "Series · New Releases · GLOBAL"],
+  ["series", "asian_series_japanese_asian_cv24_9e1c0776f7", "Series · Japanese · Popular This Month · ASIAN WORLD"],
+  ["series", "asian_series_chinese_asian_cv24_9e1c0776f7", "Series · Chinese · Popular This Month · ASIAN WORLD"],
+  ["series", "asian_series_korean_asian_cv24_9e1c0776f7", "Series · Korean · Popular This Month · ASIAN WORLD"],
+  ["series", "asian_series_korean_airing_week_asian_cv24_9e1c0776f7", "Series · Korean Series On Air · ASIAN WORLD"],
+  ["movie", "anime_movie_now_playing_anime_cv24_9e1c0776f7", "Movies · Now Playing · ANIME"],
+  ["movie", "anime_movie_recent_anime_cv24_9e1c0776f7", "Movies · Most Recent · ANIME"],
+  ["movie", "anime_movie_popular_anime_cv24_9e1c0776f7", "Movies · Popular · ANIME"],
+  ["movie", "anime_movie_top_anime_cv24_9e1c0776f7", "Movies · Top Rated · ANIME"],
+  ["series", "anime_series_popular_anime_cv24_9e1c0776f7", "Series · Popular · ANIME"],
+  ["series", "anime_series_top_anime_cv24_9e1c0776f7", "Series · Top Rated · ANIME"],
+].forEach(([type, key, name]) => addSoluserv(type, key, name));
+addPlatform("nfx", "Netflix", ["movie", "series"], ["popular", "top", "recent"]);
+addPlatform("nfx", "Netflix", ["movie", "series"], ["fresh"]);
+addPlatform("prv", "Amazon Prime Video", ["movie", "series"], ["popular", "top", "recent", "fresh"]);
+addPlatform("atv", "Apple TV", ["movie", "series"], ["popular", "top", "recent", "fresh"]);
+addPlatform("cru", "Crunchyroll", ["series"], ["popular", "top", "recent", "fresh"]);
+addSoluserv("movie", "provider_cru_crunchyroll_best_movies_cv24_9e1c0776f7", "Crunchyroll · Best Movies");
+addPlatform("p532", "aha", ["movie"], ["popular", "top", "recent"]);
+addPlatform("p1898", "Amazon MX Player", ["movie", "series"], ["popular", "top", "recent", "fresh"]);
+addPlatform("p2336", "JioHotstar", ["movie", "series"], ["popular", "top", "recent", "fresh"]);
+addPlatform("p515", "MX Player", ["movie", "series"], ["popular", "top", "recent", "fresh"]);
+addPlatform("p237", "Sony Liv", ["movie", "series"], ["popular", "top", "recent", "fresh"]);
+addPlatform("p232", "Zee5", ["movie", "series"], ["popular", "top", "recent", "fresh"]);
+addPlatform("p1968", "Crunchyroll Amazon Channel", ["movie", "series"], ["popular", "top", "recent", "fresh"]);
+addSoluserv("movie", "community_marvel_studio_cv24_9e1c0776f7", "Movies · Marvel Studio");
+addSoluserv("movie", "community_infantil_cv24_9e1c0776f7", "Movies · Infantil");
+addSoluserv("series", "community_infantil_series_cv24_9e1c0776f7", "Series · Infantil series");
+for (const sort of ["new_recent", "popular", "top"]) addSoluserv("series", `local_series_${sort}_local_cv24_9e1c0776f7`, `Series · ${sort === "new_recent" ? "New Releases" : sort === "popular" ? "Popular" : "Top Rated"} · LOCAL`);
+addSoluserv("movie", "search_movie_cv24_9e1c0776f7", "Streaming Catalogs Plus", [{name: "search", isRequired: true}]);
+addSoluserv("series", "search_series_cv24_9e1c0776f7", "Streaming Catalogs Plus", [{name: "search", isRequired: true}]);
+addSoluserv("series", "last-videos", "Last videos");
+addSoluserv("series", "calendar-videos", "Calendar videos");
 catalogs.push(...soluservCatalogs);
 // Only Soluserv catalogs are exposed in the Stremio manifest.
 catalogs.length = 0;
@@ -93,6 +122,7 @@ const manifest = {
  id: hosted ? "com.hungrysturdy.moviefox" : "com.hungrysturdy.moviefox.local",
  version: "1.10.0",
  name: hosted ? "Soluserv · MovieFox" : "Soluserv · MovieFox Local",
+ logo: "https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg",
  description: catalogs.length + " categories from Soluserv with matching MovieFox servers." +
    (hosted ? "" : " Requires MovieFox Local running on this PC."),
  types:["movie","series","tv"],
