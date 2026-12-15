@@ -29,15 +29,31 @@ const catalogs = [
 // unchanged so the existing MovieFox resolver can return every matching
 // server for the same title.
 const soluservCatalogs = [
+  ["movie", "global_movie_in_theaters_50d_global_cv24_9e1c0776f7", "Soluserv Movies · Now Playing · GLOBAL"],
   ["movie", "global_movie_popular_global_cv24_9e1c0776f7", "Soluserv Movies · Popular · GLOBAL"],
   ["movie", "global_movie_top_global_cv24_9e1c0776f7", "Soluserv Movies · Top Rated · GLOBAL"],
+  ["series", "global_series_new_recent_global_cv24_9e1c0776f7", "Soluserv Series · New Releases · GLOBAL"],
   ["series", "global_series_popular_global_cv24_9e1c0776f7", "Soluserv Series · Popular · GLOBAL"],
+  ["series", "global_series_top_global_cv24_9e1c0776f7", "Soluserv Series · Top Rated · GLOBAL"],
   ["series", "asian_series_korean_asian_cv24_9e1c0776f7", "Soluserv Series · Korean · ASIAN WORLD"],
+  ["movie", "anime_movie_popular_anime_cv24_9e1c0776f7", "Soluserv Movies · Popular · ANIME"],
+  ["series", "anime_series_popular_anime_cv24_9e1c0776f7", "Soluserv Series · Popular · ANIME"],
+  ["movie", "provider_nfx_popular_cv24_9e1c0776f7", "Soluserv · Netflix · Movies · Popular"],
+  ["series", "provider_nfx_popular_cv24_9e1c0776f7", "Soluserv · Netflix · Series · Popular"],
+  ["movie", "provider_prv_popular_cv24_9e1c0776f7", "Soluserv · Prime Video · Movies · Popular"],
+  ["series", "provider_prv_popular_cv24_9e1c0776f7", "Soluserv · Prime Video · Series · Popular"],
+  ["movie", "provider_atv_popular_cv24_9e1c0776f7", "Soluserv · Apple TV · Movies · Popular"],
+  ["series", "provider_atv_popular_cv24_9e1c0776f7", "Soluserv · Apple TV · Series · Popular"],
+  ["movie", "provider_cru_crunchyroll_best_movies_cv24_9e1c0776f7", "Soluserv · Crunchyroll · Movies"],
+  ["series", "provider_cru_popular_cv24_9e1c0776f7", "Soluserv · Crunchyroll · Series · Popular"],
   ["movie", "search_movie_cv24_9e1c0776f7", "Soluserv Search Movies"],
   ["series", "search_series_cv24_9e1c0776f7", "Soluserv Search Series"]
 ].map(([type, key, name]) => ({type, id: "soluserv-" + key, name,
   extra: [{name: key.startsWith("search_") ? "search" : "skip", isRequired: key.startsWith("search_")}] 
 }));
+catalogs.push(...soluservCatalogs);
+// Only Soluserv catalogs are exposed in the Stremio manifest.
+catalogs.length = 0;
 catalogs.push(...soluservCatalogs);
 
 if (!catalogs.length) throw Error("No MovieFox catalogs loaded");
@@ -70,9 +86,8 @@ const legacy = {
  "mf-asian-drama":"nnb-asian_drama", "mf-turkish-drama":"nnb-turkish_drama", "mf-western-tv":"nnb-western_tv",
  "mf-reality-tv":"nnb-reality_tv", "mf-live-sports":"nnb-live"
 };
-catalogs.unshift(...browse.map(([id,type,name,options])=>({
-  id,type,name,extra:[{name:"genre",options},{name:"skip"}]
-})));
+// Legacy MovieFox browse IDs remain accepted by old clients but are no longer
+// advertised in the manifest.
 const prefixes = ["nnb:", "p4u:", "sflix:", "tt", "tmdb:"];
 const manifest = {
  id: hosted ? "com.hungrysturdy.moviefox" : "com.hungrysturdy.moviefox.local",
