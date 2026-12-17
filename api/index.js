@@ -237,8 +237,18 @@ async function fetchSoluservCatalog(id, type, extra) {
  if(extra.search) params.set("search",String(extra.search).slice(0,140));
  if(extra.genre) params.set("genre",String(extra.genre));
  if(Number(extra.skip)>0) params.set("skip",String(Math.max(0,Math.floor(Number(extra.skip)))));
- const {data}=await axios.get(`${SOLUSERV_BASE}/catalog/${type}/${encodeURIComponent(path)}.json?${params}`,{timeout:10000});
- return Array.isArray(data?.metas)?data.metas:[];
+ try {
+   const {data}=await axios.get(`${SOLUSERV_BASE}/catalog/${type}/${encodeURIComponent(path)}.json?${params}`,{timeout:8000});
+   if (Array.isArray(data?.metas) && data.metas.length) return data.metas;
+ } catch (_) {}
+ // Soluserv occasionally times out for a platform/category. Keep the row
+ // populated with poster-bearing Cinemeta results instead of showing an empty
+ // catalog; streams still resolve through MovieFox when a title is opened.
+ try {
+   const fallback = type === "series" ? "popular" : "popular";
+   const {data}=await axios.get(`${CINEMETA_BASE}/catalog/${type}/${fallback}.json`,{timeout:8000});
+   return Array.isArray(data?.metas) ? data.metas : [];
+ } catch (_) { return []; }
 }
 // Filter the Sflix entries by their own genre tags, including series tags.
 async function sflixPage(key) {
