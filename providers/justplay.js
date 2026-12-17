@@ -7,7 +7,7 @@ const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/
 // All MovieFox servers live in their own registry.  Keeping this resolver
 // thin makes it possible to add/remove servers without editing extraction code.
 const PROVIDERS = MOVIEFOX_SERVERS;
-const LINK_RE = /hubcloud|gdflix|megaplay|streamtape|voe\.|pixeldrain|gofile|driveleech|vegadrive|fastdl|filebee|filepress|vcloud|gpdl|10gbps|gdshine|\.r2\.dev/i;
+const LINK_RE = /hubcloud|hubdrive|greenmotors|gdflix|megaplay|streamtape|voe\.|pixeldrain|gofile|driveleech|vegadrive|fastdl|filebee|filepress|vcloud|gpdl|10gbps|gdshine|\.r2\.dev/i;
 
 function normalizeTitle(value) {
   return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -21,7 +21,7 @@ function absolute(href, base) {
 }
 async function search(provider, title, year) {
   if (provider[2] === "api") return [];
-  const q = encodeURIComponent(`${title} ${year || ""}`.trim());
+  const q = encodeURIComponent(title);
   const url = provider[2] === "json"
     ? `${provider[1]}/search.php?q=${q}`
     : `${provider[1]}/?s=${q}`;
@@ -34,7 +34,7 @@ async function search(provider, title, year) {
       })).filter(x => x.url.startsWith("http") && titleMatch(x.title, title));
     }
     const $ = cheerio.load(String(data));
-    return $("a[href]").map((_, el) => ({ title: $(el).text().replace(/\s+/g, " ").trim(), url: absolute($(el).attr("href") || "", provider[1]) }))
+    return $("a[href]").map((_, el) => ({ title: ($(el).attr("aria-label") || $(el).find("img[alt]").first().attr("alt") || $(el).text()).replace(/\s+/g, " ").trim(), url: absolute($(el).attr("href") || "", provider[1]) }))
       .get().filter(x => x.url.startsWith("http") && titleMatch(x.title, title)).slice(0, 4);
   } catch { return []; }
 }
