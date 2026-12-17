@@ -35,7 +35,7 @@ async function getStreams({ title, year }) {
 
       $$("a[href]").each((_, a) => {
         const href = $$(a).attr("href") || "";
-        if (/hubcloud|gdflix|pixeldrain|driveleech|gofile|streamtape|voe/i.test(href)) {
+        if (/hubcloud|gdflix|megaplay|pixeldrain|driveleech|gofile|streamtape|voe|vegadrive|fastdl|filebee|filepress|vcloud|gpdl|10gbps|gdshine|r2\.dev|cloudflarestorage/i.test(href)) {
           candidates.push({ href, label: $$(a).text().trim() });
         }
       });

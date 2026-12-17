@@ -7,9 +7,24 @@ function detectHost(url = "") {
   const u = url.toLowerCase();
   if (u.includes("hubcloud")) return "HubCloud";
   if (u.includes("gdflix")) return "GDFlix";
+  if (u.includes("megaplay")) return "MegaPlay";
   if (u.includes("pixeldrain.com")) return "Pixeldrain";
   if (u.includes("voe.")) return "Voe";
   if (u.includes("streamtape.")) return "StreamTape";
+  if (u.includes("gofile.")) return "GoFile";
+  if (u.includes("vegadrive.")) return "VegaDrive";
+  if (u.includes("fastdl.")) return "FastDL";
+  if (u.includes("filebee.")) return "FileBee";
+  if (u.includes("filepress.")) return "FilePress";
+  if (u.includes("vcloud.")) return "VCloud";
+  if (u.includes("gdshine.")) return "GDShine";
+  if (u.includes("greenmotors.")) return "GreenMotors";
+  if (u.includes("hubcdn.")) return "HubCDN";
+  if (u.includes("hubdrive.")) return "HubDrive";
+  if (u.includes("hblinks.")) return "HBLinks";
+  if (u.includes("4khdhub.")) return "4KHDHub";
+  if (u.includes("10gbps.")) return "10Gbps";
+  if (u.includes(".r2.dev") || u.includes("r2.cloudflarestorage.com")) return "Cloudflare R2";
   if (u.includes("drive.google.com") || u.includes("driveleech")) return "Drive / Driveleech";
   return "Embed / Worker";
 }
