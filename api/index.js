@@ -9,6 +9,7 @@ const SOLUSERV_BASE = "https://apps.soluserv.es/stremio_catalog_plus/c.8e2ce47b1
 const sflix = require("../providers/sflix");
 const netnaijabox = require("../providers/netnaijabox");
 const play4u = require("../providers/play4u");
+const justplay = require("../providers/justplay");
 
 const hosted = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV || process.env.VERCEL_URL);
 const allowedHosts = hosted ? new Set([
@@ -347,6 +348,7 @@ async function collect(type,id){
    const {data}=await axios.get(CINEMETA_BASE+"/meta/"+type+"/"+imdb+".json",{timeout:7000});
    if(!data?.meta?.name)return [];
    const tasks=Object.keys(sources).map(k=>match(k,type,data.meta,+se,+ep).catch(()=>[]));
+   tasks.push(justplay.getStreams({title:data.meta.name,year:data.meta.releaseInfo||data.meta.year}).catch(()=>[]));
    const found=[];
    await within(Promise.all(tasks.map(p=>p.then(rows=>found.push(...rows)))), 17500, null);
    return found.slice();
