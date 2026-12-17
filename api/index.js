@@ -9,6 +9,7 @@ const sflix = require("../providers/sflix");
 const netnaijabox = require("../providers/netnaijabox");
 const play4u = require("../providers/play4u");
 const justplay = require("../providers/justplay");
+const moviefoxServers = require("../providers/moviefoxServers");
 
 const hosted = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV || process.env.VERCEL_URL);
 const allowedHosts = hosted ? new Set([
@@ -131,15 +132,15 @@ const legacy = {
 
 const manifest = {
   id: hosted ? "com.hungrysturdy.moviefox" : "com.hungrysturdy.moviefox.local",
-  version: "1.10.1",
+  version: "1.11.0",
   name: hosted ? "Soluserv · MovieFox" : "Soluserv · MovieFox Local",
   logo: "https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg",
-  description: catalogs.length + " Soluserv catalogs.",
+  description: catalogs.length + " Soluserv catalogs + MovieFox multi-server streams.",
   types: ["movie", "series", "tv"],
   resources: [
     "catalog",
     { name: "meta", types: ["movie", "series", "tv"], idPrefixes: ["tt", "tmdb:"] },
-    { name: "stream", types: ["movie", "series", "tv"], idPrefixes: ["tt"] }
+    { name: "stream", types: ["movie", "series", "tv"], idPrefixes: ["tt", "tmdb:"] }
   ],
   catalogs
 };
@@ -308,17 +309,72 @@ async function match(src, type, meta, se, ep) {
   return sid ? resolve(sid) : [];
 }
 
-async function collect(type, id) {
-  if (/^tt\d+(:\d+:\d+)?$/.test(id) && ["movie", "series"].includes(type)) {
+function parseStreamId(id) {
+  if (/^tt\d+(:\d+:\d+)?$/.test(id)) {
     const [imdb, se, ep] = id.split(":");
-    const { data } = await axios.get(CINEMETA_BASE + "/meta/" + type + "/" + imdb + ".json", { timeout: 7000 });
-    if (!data?.meta?.name) return [];
-    const tasks = Object.keys(sources).map(k => match(k, type, data.meta, +se, +ep).catch(() => []));
-    tasks.push(justplay.getStreams({ title: data.meta.name, year: data.meta.releaseInfo || data.meta.year }).catch(() => []));
+    return { kind: "imdb", imdbId: imdb, tmdbId: "", se: Number(se) || 1, ep: Number(ep) || 1 };
+  }
+  const tmdbTyped = id.match(/^tmdb:(?:movie|series):(\d+)(?::(\d+):(\d+))?$/);
+  if (tmdbTyped) {
+    return { kind: "tmdb", imdbId: "", tmdbId: tmdbTyped[1], se: Number(tmdbTyped[2]) || 1, ep: Number(tmdbTyped[3]) || 1 };
+  }
+  const tmdbPlain = id.match(/^tmdb:(\d+)(?::(\d+):(\d+))?$/);
+  if (tmdbPlain) {
+    return { kind: "tmdb", imdbId: "", tmdbId: tmdbPlain[1], se: Number(tmdbPlain[2]) || 1, ep: Number(tmdbPlain[3]) || 1 };
+  }
+  return null;
+}
+
+async function collect(type, id) {
+  const parsed = parseStreamId(id);
+  if (parsed && ["movie", "series"].includes(type)) {
+    let metaObj = null;
+    if (parsed.imdbId) {
+      metaObj = await axios
+        .get(CINEMETA_BASE + "/meta/" + type + "/" + parsed.imdbId + ".json", { timeout: 6500 })
+        .then(r => r.data?.meta || null)
+        .catch(() => null);
+    }
+
+    const tmdbInfo = await moviefoxServers.resolveTmdbInfo({
+      type,
+      imdbId: parsed.imdbId,
+      tmdbId: parsed.tmdbId,
+      title: metaObj?.name || "",
+      year: metaObj?.releaseInfo || metaObj?.year || ""
+    });
+
+    const title = metaObj?.name || tmdbInfo.title;
+    const year = metaObj?.releaseInfo || metaObj?.year || tmdbInfo.year;
+    if (!title && !tmdbInfo.tmdbId && !tmdbInfo.imdbId) return [];
+
+    const effectiveMeta = metaObj || { name: title, year };
+    const tasks = [];
+
+    if (title) {
+      tasks.push(
+        ...Object.keys(sources).map(k => match(k, type, effectiveMeta, parsed.se, parsed.ep).catch(() => [])),
+        justplay.getStreams({ title, year }).catch(() => [])
+      );
+    }
+
+    tasks.push(
+      moviefoxServers.getStreams({
+        type,
+        imdbId: tmdbInfo.imdbId || parsed.imdbId,
+        tmdbId: tmdbInfo.tmdbId || parsed.tmdbId,
+        title,
+        year,
+        season: parsed.se,
+        episode: parsed.ep
+      }).catch(() => [])
+    );
+
     const found = [];
-    await within(Promise.all(tasks.map(p => p.then(rows => found.push(...rows)))), 17500, null);
+    await within(Promise.all(tasks.map(p => p.then(rows => { if (Array.isArray(rows)) found.push(...rows); }))), 18500, null);
     return found.slice();
   }
+
   const src = id.split(":")[0];
   if (!Object.hasOwn(sources, src)) return [];
   let target = id;
@@ -365,4 +421,3 @@ app.get("/", (req, res) => {
 app.use(getRouter(builder.getInterface()));
 app.use((e, req, res, next) => res.status(400).json({ error: "Invalid request" }));
 module.exports = app;
-
