@@ -6,10 +6,20 @@ const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/
 const PROVIDERS = [
   ["VegaMovies", "https://vegamovies.lease", "json"],
   ["4KHDHub", "https://4khdhub.one", "html"],
+  ["HDHub4u", "https://new17.hdhub4u.cl", "html"],
+  ["UHDMovies", "https://uhdmovies.tokyo", "html"],
+  ["Prmovies", "https://prmovies.press", "html"],
+  ["DramaVerse", "https://mydverse.com", "html"],
+  ["HindiDrama", "https://hindidrama.net", "html"],
+  ["KatDrama", "https://katdrama.org", "html"],
   ["TheMoviesFlix", "https://one.1moviesflix.lol", "html"],
   ["Multimovies", "https://m1.multimovies.bar", "html"],
   ["Movies4u", "https://new6.movies4u.garden", "html"],
   ["MoviesDrive", "https://new3.moviesdrive.cyou", "json"],
+  ["BollyFlix", "https://bollyflix3.asia", "html"],
+  ["KDramaSmaza", "https://kdramasmaza.net", "html"],
+  ["YodesiTV", "https://yodesitv.org.in", "html"],
+  ["AnimeWorld", "https://watchanimeworld.top", "html"],
   ["HindMoviez", "https://v3.hindmovie.im", "html"],
   ["MovieLinkBD", "https://utdyd7.movielinkbd.de", "html"]
 ];
@@ -53,8 +63,8 @@ async function links(provider, post) {
 }
 async function getStreams({ title, year }) {
   if (!title) return [];
-  const out = [];
-  for (const provider of PROVIDERS) {
+  const runProvider = async (provider) => {
+    const out = [];
     const posts = await search(provider, title, year);
     for (const post of posts.slice(0, 2)) {
       for (const link of await links(provider, post)) {
@@ -63,7 +73,13 @@ async function getStreams({ title, year }) {
         out.push({ provider: provider[0], server: `${provider[0]} • ${resolved.server}`, quality: /2160|4k/i.test(link.label) ? "4K" : /1080/i.test(link.label) ? "1080p" : "HD", info: link.label || post.title, url: resolved.url, headers: resolved.headers });
       }
     }
-  }
-  return out;
+    return out;
+  };
+  // Run all JustPlay providers concurrently so a slow site cannot prevent
+  // 4KHDHub and the other servers from being queried.
+  const results = await Promise.all(PROVIDERS.map(provider =>
+    runProvider(provider).catch(() => [])
+  ));
+  return results.flat();
 }
 module.exports = { getStreams, PROVIDERS: PROVIDERS.map(([name, base]) => ({ name, base })) };

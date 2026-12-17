@@ -29,7 +29,7 @@ function detectHost(url = "") {
   return "Embed / Worker";
 }
 
-async function resolveExtractorUrl(hostUrl, referer = "") {
+async function resolveExtractorUrl(hostUrl, referer = "", depth = 0) {
   if (!hostUrl || !hostUrl.startsWith("http")) return null;
 
   const host = detectHost(hostUrl);
@@ -54,6 +54,15 @@ async function resolveExtractorUrl(hostUrl, referer = "") {
     // HTML / Embed pages se direct video / m3u8 / mp4 src nikalne ka generic resolver
     const { data: html } = await axios.get(hostUrl, { headers, timeout: 6000 });
     if (typeof html === "string") {
+      // Some hosts return a JavaScript redirect page before the real link.
+      // Follow one redirect hop, while preventing redirect loops.
+      if (depth < 2) {
+        const redirect = html.match(/(?:window\.location(?:\.href)?|location\.href)\s*=\s*['"]([^'"]+)['"]/i);
+        if (redirect?.[1]) {
+          const nextUrl = new URL(redirect[1], hostUrl).href;
+          if (nextUrl !== hostUrl) return resolveExtractorUrl(nextUrl, hostUrl, depth + 1);
+        }
+      }
       const directMatch = html.match(/(https?:\/\/[^\s"'<>]+\.(?:mp4|m3u8|mkv)(?:\?[^\s"'<>]*)?)/i);
       if (directMatch?.[1]) {
         return {
@@ -80,18 +89,11 @@ async function resolveExtractorUrl(hostUrl, referer = "") {
       }
     }
 
-    // Fallback: agar direct link nahi mila to host URL hi headers ke saath return karein
-    return {
-      server: host,
-      url: hostUrl,
-      headers
-    };
+    // HTML pages are not playable media. Skip them so Stremio can use a
+    // different server instead of showing a playback error.
+    return null;
   } catch {
-    return {
-      server: host,
-      url: hostUrl,
-      headers
-    };
+    return null;
   }
 }
 
