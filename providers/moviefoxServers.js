@@ -1,16 +1,12 @@
-// Site definitions used by the MovieFox stream resolver.  These are kept in
-// one place so the API and the provider resolver stay in sync.
+// Aggregate server definitions so the resolver only imports one registry.
+const { ANIVORTEX_SERVERS } = require("./anivortex");
+const { MOVIEBOX_SERVERS } = require("./movieboxServers");
+const { JUSTPLAY_SERVERS } = require("./justplayServers");
+
 const MOVIEFOX_SERVERS = [
-  ["UHDMovies", "https://uhdmovies.my", "html"],
-  ["VegaMovies", "https://vegamovies.latino", "html"],
-  ["ZinkMovies", "https://zinkmovies.com", "html"],
-  ["ZinkMovies VIP", "https://zinkmovies.vip", "html"],
-  ["Film4K", "https://film4k.net", "html"],
-  ["Film4K PL", "https://film4k.pl", "html"],
-  ["AllMovieLand", "https://allmovieland.art", "html"],
-  // AniVortex exposes an API rather than a WordPress search page.  It is
-  // retained in the registry for future API-specific catalogue handling.
-  ["AniVortex", "https://api.anivortex.in", "api"]
+  ...JUSTPLAY_SERVERS,
+  ...MOVIEBOX_SERVERS,
+  ...ANIVORTEX_SERVERS
 ];
 
 module.exports = { MOVIEFOX_SERVERS };

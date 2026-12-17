@@ -4,32 +4,9 @@ const { resolveExtractorUrl } = require("./extractors");
 const { MOVIEFOX_SERVERS } = require("./moviefoxServers");
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36";
-const PROVIDERS = [
-  ["VegaMovies", "https://vegamovies.lease", "json"],
-  ["4KHDHub", "https://4khdhub.one", "html"],
-  ["HDHub4u", "https://new17.hdhub4u.cl", "html"],
-  ["UHDMovies", "https://uhdmovies.tokyo", "html"],
-  ["Prmovies", "https://prmovies.press", "html"],
-  ["DramaVerse", "https://mydverse.com", "html"],
-  ["HindiDrama", "https://hindidrama.net", "html"],
-  ["KatDrama", "https://katdrama.org", "html"],
-  ["TheMoviesFlix", "https://one.1moviesflix.lol", "html"],
-  ["Multimovies", "https://m1.multimovies.bar", "html"],
-  ["Movies4u", "https://new6.movies4u.garden", "html"],
-  ["MoviesDrive", "https://new3.moviesdrive.cyou", "json"],
-  ["BollyFlix", "https://bollyflix3.asia", "html"],
-  ["KDramaSmaza", "https://kdramasmaza.net", "html"],
-  ["YodesiTV", "https://yodesitv.org.in", "html"],
-  ["AnimeWorld", "https://watchanimeworld.top", "html"],
-  ["HindMoviez", "https://v3.hindmovie.im", "html"],
-  ["MovieLinkBD", "https://utdyd7.movielinkbd.de", "html"]
-];
-// Include the additional MovieFox/CloudStream sites supplied by the user.
-// De-duplicate by hostname so a site already present in the legacy list is
-// queried only once.
-for (const server of MOVIEFOX_SERVERS) {
-  if (!PROVIDERS.some(p => p[1] === server[1])) PROVIDERS.push(server);
-}
+// All MovieFox servers live in their own registry.  Keeping this resolver
+// thin makes it possible to add/remove servers without editing extraction code.
+const PROVIDERS = MOVIEFOX_SERVERS;
 const LINK_RE = /hubcloud|gdflix|megaplay|streamtape|voe\.|pixeldrain|gofile|driveleech|vegadrive|fastdl|filebee|filepress|vcloud|gpdl|10gbps|gdshine|\.r2\.dev/i;
 
 function normalizeTitle(value) {
