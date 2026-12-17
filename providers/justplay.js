@@ -14,6 +14,7 @@ function normalizeTitle(value) {
 }
 function titleMatch(candidate, title) {
   const a = normalizeTitle(candidate), b = normalizeTitle(title);
+  if (!a || !b) return false;
   return a === b || a.includes(b) || b.includes(a) || b.split(" ").filter(Boolean).every(x => a.includes(x));
 }
 function absolute(href, base) {
