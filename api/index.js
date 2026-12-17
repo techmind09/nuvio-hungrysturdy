@@ -110,6 +110,10 @@ soluservCatalogs.forEach((catalog, index) => {
   }
 });
 
+// MovieFox is the only catalog family exposed by this add-on.  The old
+// Soluserv catalog registry is intentionally kept above for backwards
+// compatibility with saved IDs, but it must never leak into the manifest.
+soluservCatalogs.length = 0;
 catalogs.push(...soluservCatalogs);
 catalogs.push(...moviefoxCategories.catalogs);
 if (!catalogs.length) throw Error("No MovieFox catalogs loaded");
