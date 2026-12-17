@@ -15,15 +15,11 @@ async function resolveTmdbInfo({ imdbId = "", tmdbId = "", title = "", year = ""
   return { imdbId, tmdbId, title, year };
 }
 
-// Run the site resolvers and MovieBox's signed mobile API independently.
-// Load JustPlay lazily to avoid a circular import with the server registry.
+// The stream handler schedules MovieBox separately so slow site resolvers
+// cannot delay its results. Load JustPlay lazily to avoid a circular import.
 async function getStreams(details) {
   if (!details?.title) return [];
-  const results = await Promise.allSettled([
-    require("./justplay").getStreams(details),
-    require("./moviebox").getStreams(details)
-  ]);
-  return results.flatMap(result => result.status === "fulfilled" && Array.isArray(result.value) ? result.value : []);
+  return require("./justplay").getStreams(details);
 }
 
 module.exports = { MOVIEFOX_SERVERS, resolveTmdbInfo, getStreams };

@@ -25,10 +25,15 @@ async function request(base, path, params = {}, body, alt = false) {
 async function login() {
   if (token && Date.now() < expiresAt) return;
   token = '';
+  const failures = [];
   for (const candidate of [host,...HOSTS.filter(x=>x!==host)]) {
-    try { const result = await request(candidate,'/wefeed-mobile-bff/user-api/visitor-login',{},{}); if (result?.data?.token) {token=result.data.token;host=candidate;expiresAt=Date.now()+1800000;return;} } catch (_) {}
+    try {
+      const result = await request(candidate,'/wefeed-mobile-bff/user-api/visitor-login',{},{});
+      if (result?.data?.token) {token=result.data.token;host=candidate;expiresAt=Date.now()+1800000;return;}
+      failures.push(`${new URL(candidate).hostname}: API ${result?.code ?? 'no token'}`);
+    } catch (error) { failures.push(`${new URL(candidate).hostname}: ${error.message}`); }
   }
-  throw new Error('MovieBox visitor login failed');
+  throw new Error(`MovieBox visitor login failed (${failures.join(', ')})`);
 }
 async function call(path,params={},body,alt=false) {
   await login();
