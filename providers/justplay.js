@@ -1,6 +1,7 @@
 const axios = require("axios");
 const cheerio = require("cheerio");
 const { resolveExtractorUrl } = require("./extractors");
+const { MOVIEFOX_SERVERS } = require("./moviefoxServers");
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36";
 const PROVIDERS = [
@@ -23,6 +24,12 @@ const PROVIDERS = [
   ["HindMoviez", "https://v3.hindmovie.im", "html"],
   ["MovieLinkBD", "https://utdyd7.movielinkbd.de", "html"]
 ];
+// Include the additional MovieFox/CloudStream sites supplied by the user.
+// De-duplicate by hostname so a site already present in the legacy list is
+// queried only once.
+for (const server of MOVIEFOX_SERVERS) {
+  if (!PROVIDERS.some(p => p[1] === server[1])) PROVIDERS.push(server);
+}
 const LINK_RE = /hubcloud|gdflix|megaplay|streamtape|voe\.|pixeldrain|gofile|driveleech|vegadrive|fastdl|filebee|filepress|vcloud|gpdl|10gbps|gdshine|\.r2\.dev/i;
 
 function normalizeTitle(value) {
@@ -36,6 +43,7 @@ function absolute(href, base) {
   try { return new URL(href, base).href; } catch { return href; }
 }
 async function search(provider, title, year) {
+  if (provider[2] === "api") return [];
   const q = encodeURIComponent(`${title} ${year || ""}`.trim());
   const url = provider[2] === "json"
     ? `${provider[1]}/search.php?q=${q}`
