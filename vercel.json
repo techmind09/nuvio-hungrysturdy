@@ -1,10 +1,16 @@
 {
   "version": 2,
   "regions": ["bom1"],
-  "rewrites": [
+  "functions": {
+      "index.js": {
+      "runtime": "@vercel/node@5.4.0",
+      "maxDuration": 60
+    }
+  },
+  "routes": [
     {
-      "source": "/(.*)",
-      "destination": "/api/index.js"
+      "src": "/(.*)",
+        "dest": "/index.js"
     }
   ]
 }
