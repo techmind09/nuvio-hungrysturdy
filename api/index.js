@@ -10,6 +10,7 @@ const netnaijabox = require("../providers/netnaijabox");
 const play4u = require("../providers/play4u");
 const moviefoxServers = require("../providers/moviefoxServers");
 const moviebox = require("../providers/moviebox");
+const penguplay = require("../providers/penguplay");
 
 const hosted = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV || process.env.VERCEL_URL);
 const allowedHosts = hosted ? new Set([
@@ -132,8 +133,8 @@ const legacy = {
 
 const manifest = {
   id: hosted ? "com.hungrysturdy.moviefox" : "com.hungrysturdy.moviefox.local",
-  version: "1.11.0",
-  name: hosted ? "Soluserv · MovieFox" : "Soluserv · MovieFox Local",
+  version: "1.12.0",
+  name: hosted ? "MovieFox" : "MovieFox Local",
   logo: "https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg",
   description: catalogs.length + " Soluserv catalogs + MovieFox multi-server streams.",
   types: ["movie", "series", "tv"],
@@ -351,6 +352,8 @@ async function collect(type, id) {
     const effectiveMeta = metaObj || { name: title, year };
     const tasks = [];
 
+    tasks.push(penguplay.getStreams(type, id));
+
     if (title) {
       tasks.push(
         ...Object.keys(sources).map(k => match(k, type, effectiveMeta, parsed.se, parsed.ep).catch(() => []))
@@ -396,6 +399,14 @@ builder.defineStreamHandler(async ({ type, id }) => {
   const seen = new Set();
   const streams = [];
   for (const item of raw || []) {
+    if (item?.stremioStream) {
+      const stream = item.stremioStream;
+      const key = stream.url || stream.infoHash;
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      streams.push(stream);
+      continue;
+    }
     if (!/^https?:\/\//i.test(item?.url) || seen.has(item.url)) continue;
     seen.add(item.url);
     const headers = item.headers || {};
