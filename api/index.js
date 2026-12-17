@@ -8,7 +8,6 @@ const SOLUSERV_BASE = "https://apps.soluserv.es/stremio_catalog_plus/c.8e2ce47b1
 const sflix = require("../providers/sflix");
 const netnaijabox = require("../providers/netnaijabox");
 const play4u = require("../providers/play4u");
-const justplay = require("../providers/justplay");
 const moviefoxServers = require("../providers/moviefoxServers");
 
 const hosted = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV || process.env.VERCEL_URL);
@@ -353,8 +352,7 @@ async function collect(type, id) {
 
     if (title) {
       tasks.push(
-        ...Object.keys(sources).map(k => match(k, type, effectiveMeta, parsed.se, parsed.ep).catch(() => [])),
-        justplay.getStreams({ title, year }).catch(() => [])
+        ...Object.keys(sources).map(k => match(k, type, effectiveMeta, parsed.se, parsed.ep).catch(() => []))
       );
     }
 
