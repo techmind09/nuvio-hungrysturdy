@@ -9,6 +9,7 @@ const sflix = require("../providers/sflix");
 const netnaijabox = require("../providers/netnaijabox");
 const play4u = require("../providers/play4u");
 const moviefoxServers = require("../providers/moviefoxServers");
+const moviebox = require("../providers/moviebox");
 
 const hosted = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV || process.env.VERCEL_URL);
 const allowedHosts = hosted ? new Set([
@@ -367,6 +368,12 @@ async function collect(type, id) {
         episode: parsed.ep
       }).catch(() => [])
     );
+
+    // Collect the signed MovieBox API separately so slow site resolvers do not
+    // hold back its playable links when the overall stream deadline expires.
+    if (title) {
+      tasks.push(moviebox.getStreams({ type, title, year, season: parsed.se, episode: parsed.ep }).catch(() => []));
+    }
 
     const found = [];
     await within(Promise.all(tasks.map(p => p.then(rows => { if (Array.isArray(rows)) found.push(...rows); }))), 18500, null);
