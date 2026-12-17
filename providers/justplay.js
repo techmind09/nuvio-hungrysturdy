@@ -46,19 +46,22 @@ async function links(provider, post) {
       .get().filter(x => /^https?:\/\//i.test(x.href) && LINK_RE.test(x.href + " " + x.label)).slice(0, 10);
   } catch { return []; }
 }
-async function getStreams({ title, year }) {
+async function getStreams({ title, year, type }) {
   if (!title) return [];
   const runProvider = async (provider) => {
-    const out = [];
-    const posts = await search(provider, title, year);
-    for (const post of posts.slice(0, 2)) {
-      for (const link of await links(provider, post)) {
+    const posts = (await search(provider, title, year))
+      .filter(post => !(type === "movie" && /series|season/i.test(post.url))
+        && !(type === "series" && /-movie-|\/movies\//i.test(post.url)))
+      .slice(0, 2);
+    const batches = await Promise.all(posts.map(async post => {
+      const found = await links(provider, post);
+      return Promise.all(found.slice(0, 6).map(async link => {
         const resolved = await resolveExtractorUrl(link.href, post.url);
-        if (!resolved?.url) continue;
-        out.push({ provider: provider[0], server: `${provider[0]} • ${resolved.server}`, quality: /2160|4k/i.test(link.label) ? "4K" : /1080/i.test(link.label) ? "1080p" : "HD", info: link.label || post.title, url: resolved.url, headers: resolved.headers });
-      }
-    }
-    return out;
+        if (!resolved?.url) return null;
+        return { provider: provider[0], server: `${provider[0]} • ${resolved.server}`, quality: /2160|4k/i.test(link.label) ? "4K" : /1080/i.test(link.label) ? "1080p" : "HD", info: link.label || post.title, url: resolved.url, headers: resolved.headers };
+      }));
+    }));
+    return batches.flat().filter(Boolean);
   };
   // Run all JustPlay providers concurrently so a slow site cannot prevent
   // 4KHDHub and the other servers from being queried.
