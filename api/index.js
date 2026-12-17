@@ -10,7 +10,7 @@ const netnaijabox = require("../providers/netnaijabox");
 const play4u = require("../providers/play4u");
 const moviefoxServers = require("../providers/moviefoxServers");
 const moviebox = require("../providers/moviebox");
-const penguplay = require("../providers/penguplay");
+const moviefoxCategories = require("../providers/moviefoxCategories");
 
 const hosted = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV || process.env.VERCEL_URL);
 const allowedHosts = hosted ? new Set([
@@ -111,6 +111,7 @@ soluservCatalogs.forEach((catalog, index) => {
 });
 
 catalogs.push(...soluservCatalogs);
+catalogs.push(...moviefoxCategories.catalogs);
 if (!catalogs.length) throw Error("No MovieFox catalogs loaded");
 
 const movieGenres = ["Action","Adventure","Animation","Comedy","Crime","Drama","Family","Fantasy","History","Horror","Mystery","Romance","Sci-Fi","Thriller","War"];
@@ -133,22 +134,22 @@ const legacy = {
 
 const manifest = {
   id: hosted ? "com.hungrysturdy.moviefox" : "com.hungrysturdy.moviefox.local",
-  version: "1.12.0",
+  version: "1.13.0",
   name: hosted ? "MovieFox" : "MovieFox Local",
   logo: "https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg",
-  description: catalogs.length + " Soluserv catalogs + MovieFox multi-server streams.",
+  description: "MovieFox categories, live TV and multi-server streams.",
   types: ["movie", "series", "tv"],
   resources: [
     "catalog",
-    { name: "meta", types: ["movie", "series", "tv"], idPrefixes: ["tt", "tmdb:"] },
-    { name: "stream", types: ["movie", "series", "tv"], idPrefixes: ["tt", "tmdb:"] }
+    { name: "meta", types: ["movie", "series", "tv"], idPrefixes: ["tt", "tmdb:", "fox-live:"] },
+    { name: "stream", types: ["movie", "series", "tv"], idPrefixes: ["tt", "tmdb:", "fox-live:"] }
   ],
   catalogs
 };
 
 const compactManifest = {
   ...manifest,
-  catalogs: manifest.catalogs.map(c => ({ id: c.id, type: c.type, extra: c.extra }))
+  catalogs: manifest.catalogs.map(c => ({ id: c.id, type: c.type }))
 };
 let compactManifestSerialization = true;
 manifest.toJSON = () => {
@@ -265,6 +266,9 @@ builder.defineCatalogHandler(async ({ type, id, extra = {} }) => {
       if (soluservPathById.has(id)) {
         return fetchSoluservCatalog("soluserv-" + soluservPathById.get(id), type, { skip, search, genre });
       }
+      if (id.startsWith("fox-")) {
+        return moviefoxCategories.fetchCatalog(id, type, skip);
+      }
       return [];
     }),
     120000
@@ -286,9 +290,14 @@ async function getSoluservMeta(type, id) {
 }
 
 builder.defineMetaHandler(async ({ type, id }) => {
+  if (type === "tv" && id.startsWith("fox-live:")) return { meta: moviefoxCategories.liveMeta(id) };
   if (/^(tt\d+|tmdb:(movie|series):)/.test(id)) {
     const remote = await cached("soluserv-meta:" + type + ":" + id, () => getSoluservMeta(type, id).catch(() => null), 120000);
     if (remote) return { meta: remote };
+    if (id.startsWith("tmdb:")) {
+      const tmdb = await cached("tmdb-meta:" + type + ":" + id, () => moviefoxCategories.fetchMeta(type, id).catch(() => null), 120000);
+      if (tmdb) return { meta: tmdb };
+    }
   }
   const m = await getMeta(type, id);
   if (!m) return { meta: null };
@@ -345,14 +354,14 @@ async function collect(type, id) {
       year: metaObj?.releaseInfo || metaObj?.year || ""
     });
 
+    if (parsed.tmdbId) Object.assign(tmdbInfo, await moviefoxCategories.resolveId(type, parsed.tmdbId));
+
     const title = metaObj?.name || tmdbInfo.title;
     const year = metaObj?.releaseInfo || metaObj?.year || tmdbInfo.year;
     if (!title && !tmdbInfo.tmdbId && !tmdbInfo.imdbId) return [];
 
     const effectiveMeta = metaObj || { name: title, year };
     const tasks = [];
-
-    tasks.push(penguplay.getStreams(type, id));
 
     if (title) {
       tasks.push(
@@ -395,6 +404,10 @@ async function collect(type, id) {
 
 builder.defineStreamHandler(async ({ type, id }) => {
   if (!manifest.types.includes(type)) return { streams: [] };
+  if (type === "tv" && id.startsWith("fox-live:")) {
+    const stream = moviefoxCategories.liveStream(id);
+    return { streams: stream ? [stream] : [] };
+  }
   const raw = await cached("streams:" + type + ":" + id, () => within(collect(type, id), 26000, []), 60000);
   const seen = new Set();
   const streams = [];
