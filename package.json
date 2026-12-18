@@ -1,8 +1,8 @@
 {
   "name": "moviefox-nuvio",
-  "version": "1.14.0",
+  "version": "2.1.0",
   "private": true,
-  "description": "MovieFox Nuvio & Stremio Multi-Server Addon",
+  "description": "MovieFox Nuvio & Stremio All-In-One Multi-Server Addon with Smart Title Matching",
   "main": "server.js",
   "engines": {
     "node": ">=20.18.1"
