@@ -112,14 +112,18 @@ function extractNuxtItems(arr, fallbackType = "movie", base = "https://sflix.fil
 }
 
 async function fetchWithDomainFallback(path) {
-  for (const domain of WEB_DOMAINS) {
-    try {
-      const url = `${domain}${path}`;
-      const { data } = await axios.get(url, { headers: getHtmlHeaders(`${domain}/`), timeout: 4500 });
-      if (typeof data === "string" && data.length > 200) return { html: data, domain };
-    } catch {}
+  try {
+    return await Promise.any(
+      WEB_DOMAINS.map(async (domain) => {
+        const url = `${domain}${path}`;
+        const { data } = await axios.get(url, { headers: getHtmlHeaders(`${domain}/`), timeout: 3800 });
+        if (typeof data === "string" && data.length > 200) return { html: data, domain };
+        throw new Error("Empty HTML");
+      })
+    );
+  } catch {
+    return null;
   }
-  return null;
 }
 
 async function fetchCategoryMetas(categoryKey, { search, skip } = {}) {
@@ -396,3 +400,4 @@ module.exports = {
   getSflixMeta,
   resolveFromSflixId
 };
+
