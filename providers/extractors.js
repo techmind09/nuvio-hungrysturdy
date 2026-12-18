@@ -9,6 +9,7 @@ function detectHost(url = "") {
   if (u.includes("gdflix")) return "GDFlix";
   if (u.includes("megaplay")) return "MegaPlay";
   if (u.includes("pixeldrain.")) return "Pixeldrain";
+  if (u.includes("xcloud")) return "XCloud";
   if (u.includes("voe.")) return "Voe";
   if (u.includes("streamtape.")) return "StreamTape";
   if (u.includes("gofile.")) return "GoFile";
@@ -23,7 +24,7 @@ function detectHost(url = "") {
   if (u.includes("hubdrive.")) return "HubDrive";
   if (u.includes("hblinks.")) return "HBLinks";
   if (u.includes("4khdhub.")) return "4KHDHub";
-  if (u.includes("10gbps.") || u.includes("gamerxyt.")) return "10Gbps";
+  if (u.includes("10gbps.") || u.includes("20gbps.") || u.includes("gamerxyt.")) return "10Gbps";
   if (u.includes(".r2.dev") || u.includes("r2.cloudflarestorage.com")) return "Cloudflare R2";
   if (u.includes("googleusercontent.com") || u.includes("drive.google.com") || u.includes("driveleech")) return "GDrive";
   if (u.includes("workers.dev")) return "Worker";
@@ -91,12 +92,10 @@ async function resolveExtractorUrl(hostUrl, referer = "", depth = 0) {
   };
 
   try {
-    // 1. Direct media fast-path
     if (isDirectPlayableUrl(hostUrl)) {
       return { server: host, url: hostUrl, headers };
     }
 
-    // 2. Pixeldrain (.com / .dev / .net) direct API download stream
     if (host === "Pixeldrain") {
       const match = hostUrl.match(/pixeldrain\.(com|dev|net)\/(?:u|l)\/([a-zA-Z0-9]+)/i);
       if (match?.[2]) {
@@ -109,13 +108,11 @@ async function resolveExtractorUrl(hostUrl, referer = "", depth = 0) {
       }
     }
 
-    // 3. GoFile API
     if (host === "GoFile") {
       const gf = await resolveGoFile(hostUrl);
       if (gf?.url) return gf;
     }
 
-    // 4. Fetch HTML / intermediate page
     const resp = await axios.get(hostUrl, {
       headers,
       timeout: 4500,
@@ -125,7 +122,12 @@ async function resolveExtractorUrl(hostUrl, referer = "", depth = 0) {
 
     const contentType = String(resp.headers?.["content-type"] || "").toLowerCase();
     const finalUrl = resp.request?.res?.responseUrl || hostUrl;
-    if (contentType.startsWith("video/") || contentType.includes("mpegurl") || contentType.includes("dash+xml") || isDirectPlayableUrl(finalUrl)) {
+    if (
+      contentType.startsWith("video/") ||
+      contentType.includes("mpegurl") ||
+      contentType.includes("dash+xml") ||
+      isDirectPlayableUrl(finalUrl)
+    ) {
       return {
         server: detectHost(finalUrl),
         url: finalUrl,
@@ -136,7 +138,6 @@ async function resolveExtractorUrl(hostUrl, referer = "", depth = 0) {
     const html = typeof resp.data === "string" ? resp.data : "";
     if (!html) return null;
 
-    // 5. JS / Meta redirects (HubCloud, VCloud, HubCDN, Gamerxyt)
     if (depth < 3) {
       const jsRedir = html.match(/(?:window\.location(?:\.href|\.replace)?|location\.href)\s*(?:=|\()\s*['"]([^'"]+)['"]/i);
       if (jsRedir?.[1]) {
@@ -166,14 +167,13 @@ async function resolveExtractorUrl(hostUrl, referer = "", depth = 0) {
       }
     }
 
-    // 6. Direct media URLs in raw or escaped scripts (JWPlayer, Plyr, JSON)
     const cleanHtml = html.replace(/\\\//g, "/");
     const mediaPatterns = [
-      /(https?:\/\/[^\s"'<>\\]+\.(?:m3u8|mp4|mkv|mpd)(?:\?[^\s"'<>\\]*)?)/i,
-      /(https?:\/\/[^\s"'<>\\]*pixeldrain\.(?:com|dev|net)\/(?:u|api\/file)\/[a-zA-Z0-9]+[^\s"'<>\\]*)/i,
-      /(https?:\/\/video-downloads\.googleusercontent\.com\/[^\s"'<>\\]+)/i,
-      /(https?:\/\/[^\s"'<>\\]+\.r2\.dev\/[^\s"'<>\\]+)/i,
-      /(https?:\/\/[^\s"'<>\\]+r2\.cloudflarestorage\.com\/[^\s"'<>\\]+)/i
+      /(https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4|mkv|mpd)(?:\?[^\s"'<>]*)?)/i,
+      /(https?:\/\/[^\s"'<>]*pixeldrain\.(?:com|dev|net)\/(?:u|api\/file)\/[a-zA-Z0-9]+[^\s"'<>]*)/i,
+      /(https?:\/\/video-downloads\.googleusercontent\.com\/[^\s"'<>]+)/i,
+      /(https?:\/\/[^\s"'<>]+\.r2\.dev\/[^\s"'<>]+)/i,
+      /(https?:\/\/[^\s"'<>]+r2\.cloudflarestorage\.com\/[^\s"'<>]+)/i
     ];
 
     for (const re of mediaPatterns) {
@@ -191,7 +191,6 @@ async function resolveExtractorUrl(hostUrl, referer = "", depth = 0) {
       }
     }
 
-    // 7. DOM parsing: <video>, download/mirror buttons (HubCloud / GDFlix / VCloud / 10Gbps), iframes
     const $ = cheerio.load(html);
     const sourceSrc = $("video source[src], video[src]").first().attr("src");
     if (sourceSrc) {
@@ -209,7 +208,11 @@ async function resolveExtractorUrl(hostUrl, referer = "", depth = 0) {
         if (!href || href === finalUrl || href === hostUrl) return;
         if (isDirectPlayableUrl(href)) {
           buttonCandidates.unshift({ href, priority: 1 });
-        } else if (/pixeldrain|fsl|10gbps|hubcdn|hubcloud|vcloud|gdflix|fastdl|driveleech|workers\.dev|googleusercontent|gamerxyt|r2\.dev|download/i.test(href + " " + text)) {
+        } else if (
+          /pixeldrain|pixelserver|xcloud|fsl|10gbps|20gbps|hubcdn|hubcloud|vcloud|gdflix|fastdl|driveleech|workers\.dev|googleusercontent|gamerxyt|r2\.dev|download/i.test(
+            href + " " + text
+          )
+        ) {
           buttonCandidates.push({ href, priority: 2 });
         }
       });
@@ -236,3 +239,4 @@ async function resolveExtractorUrl(hostUrl, referer = "", depth = 0) {
 }
 
 module.exports = { detectHost, isDirectPlayableUrl, resolveExtractorUrl };
+
