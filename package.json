@@ -1,7 +1,12 @@
 {
-  "name": "moviefox-local",
-  "version": "1.6.2",
+  "name": "moviefox-nuvio",
+  "version": "1.14.0",
   "private": true,
+  "description": "MovieFox Nuvio & Stremio Multi-Server Addon",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20.18.1"
+  },
   "scripts": {
     "start": "node server.js"
   },
@@ -12,3 +17,4 @@
     "stremio-addon-sdk": "^1.6.10"
   }
 }
+
