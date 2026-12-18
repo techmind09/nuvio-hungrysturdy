@@ -1,12 +1,14 @@
 {
+  "id": "com.techmind09.hungrysturdy",
   "name": "HungrySturdy MovieFox",
-  "version": "1.0.0",
+  "description": "HungrySturdy multi-server MovieFox provider for Nuvio",
+  "version": "1.0.1",
   "scrapers": [
     {
       "id": "moviefox",
       "name": "MovieFox",
       "description": "HungrySturdy multi-server MovieFox provider",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "techmind09",
       "supportedTypes": ["movie", "tv"],
       "filename": "providers/moviefox.js",
