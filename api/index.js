@@ -314,11 +314,20 @@ const norm = x => String(x || "").normalize("NFKC").toLowerCase().replace(/[^\p{
 async function match(src, type, meta, se, ep) {
   const [list, , resolve] = sources[src];
   const hits = await list(src === "nnb" ? "trending_movies" : src === "sflix" ? "featured" : "movies", type, { search: meta.name });
-  const hit = hits.find(x => x.type === type && norm(x.name) === norm(meta.name));
+  const wanted = norm(meta.name);
+  const hit = hits.find(x => {
+    if (x.type !== type) return false;
+    const candidate = norm(x.name);
+    if (!candidate || !wanted) return false;
+    if (candidate === wanted || candidate.includes(wanted) || wanted.includes(candidate)) return true;
+    const a = new Set(candidate.match(/[\p{L}\p{N}]+/gu) || []);
+    const b = (wanted.match(/[\p{L}\p{N}]+/gu) || []).filter(token => token.length > 1);
+    return b.length > 0 && b.every(token => a.has(token));
+  });
   if (!hit) return [];
   const m = await getMeta(type, hit.id);
   const year = parseInt(meta.releaseInfo || meta.year);
-  if (!m || m.type !== type || (year && m.year && year !== Number(m.year))) return [];
+  if (!m || m.type !== type || (year && m.year && Math.abs(year - Number(m.year)) > 1)) return [];
   const sid = type === "movie" ? m._movieStreamId : m.videos?.find(v => v.season === se && v.episode === ep)?.id;
   return sid ? resolve(sid) : [];
 }
@@ -454,5 +463,3 @@ app.get("/", (req, res) => {
 app.use(getRouter(builder.getInterface()));
 app.use((e, req, res, next) => res.status(400).json({ error: "Invalid request" }));
 module.exports = app;
-
-// Sflix title matching fallback
