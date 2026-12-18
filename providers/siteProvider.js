@@ -2,8 +2,8 @@ const axios = require("axios");
 const cheerio = require("cheerio");
 const { resolveExtractorUrl } = require("./extractors");
 
-const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-const LINK_RE = /hubcloud|hubdrive|hubcdn|hblinks|greenmotors|gdflix|megaplay|streamtape|voe\.|pixeldrain|gofile|driveleech|vegadrive|fastdl|filebee|filepress|vcloud|gpdl|10gbps|gdshine|gamerxyt|workers\.dev|googleusercontent|\.r2\.dev|download|watch|stream|\.mp4(?:\?|$)|\.m3u8(?:\?|$)|\.mkv(?:\?|$)/i;
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const LINK_RE = /hubcloud|hubdrive|hubcdn|hblinks|greenmotors|gdflix|megaplay|streamtape|voe\.|pixeldrain|pixelserver|xcloud|gofile|driveleech|vegadrive|fastdl|filebee|filepress|vcloud|gpdl|10gbps|20gbps|gdshine|gamerxyt|workers\.dev|googleusercontent|\.r2\.dev|download|watch|stream|\.mp4(?:\?|$)|\.m3u8(?:\?|$)|\.mkv(?:\?|$)/i;
 
 function normalize(value) {
   return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -15,7 +15,10 @@ function matches(candidate, wanted) {
   if (!a || !b) return false;
   if (a === b || a.includes(b) || b.includes(a)) return true;
   const tokens = b.split(" ").filter((t) => t.length > 1);
-  return tokens.length > 0 && tokens.every((x) => a.includes(x));
+  if (tokens.length > 0 && tokens.every((x) => a.includes(x))) return true;
+  const baseWanted = normalize(String(wanted).split(":")[0]);
+  if (baseWanted && baseWanted.length >= 4 && a.includes(baseWanted)) return true;
+  return false;
 }
 
 function toAbsolute(href, base) {
@@ -27,13 +30,14 @@ function toAbsolute(href, base) {
 }
 
 async function searchPosts({ base, mode = "html", title, year, type }) {
-  const queryText = `${title} ${year || ""}`.trim();
+  const cleanTitle = String(title || "").replace(/[:|–—-]+/g, " ").replace(/\s+/g, " ").trim();
+  const queryText = `${cleanTitle} ${year || ""}`.trim();
   const q = encodeURIComponent(queryText);
   const searchUrl = mode === "json" ? `${base}/search.php?q=${q}` : `${base}/?s=${q}`;
 
   try {
     const { data } = await axios.get(searchUrl, {
-      timeout: 4500,
+      timeout: 3800,
       headers: { "User-Agent": UA, Referer: `${base}/` }
     });
 
@@ -83,8 +87,9 @@ async function getStreamsForSite({ name, baseUrl, mode = "html", title, year, ty
   const base = baseUrl.replace(/\/+$/, "");
 
   let posts = await searchPosts({ base, mode, title, year, type });
-  if (!posts.length && year) {
-    posts = await searchPosts({ base, mode, title, year: "", type });
+  if (!posts.length && (year || title.includes(":"))) {
+    const shortTitle = title.split(":")[0].trim();
+    posts = await searchPosts({ base, mode, title: shortTitle || title, year: "", type });
   }
   if (!posts.length) return [];
 
@@ -97,7 +102,7 @@ async function getStreamsForSite({ name, baseUrl, mode = "html", title, year, ty
     posts.map(async (post) => {
       try {
         const { data: html } = await axios.get(post.url, {
-          timeout: 4500,
+          timeout: 3800,
           headers: { "User-Agent": UA, Referer: `${base}/` }
         });
         const $ = cheerio.load(String(html));
@@ -118,7 +123,7 @@ async function getStreamsForSite({ name, baseUrl, mode = "html", title, year, ty
         const selected = epMatches.length ? epMatches : links;
 
         const resolved = await Promise.all(
-          selected.slice(0, 5).map(async (item) => {
+          selected.slice(0, 4).map(async (item) => {
             const res = await resolveExtractorUrl(item.href, post.url);
             if (!res?.url) return null;
             const qText = `${item.label} ${item.href} ${post.title}`;
@@ -153,3 +158,4 @@ async function getStreamsForSite({ name, baseUrl, mode = "html", title, year, ty
 }
 
 module.exports = { getStreamsForSite, normalize, matches };
+
