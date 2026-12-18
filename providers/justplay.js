@@ -7,7 +7,7 @@ const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/
 // All MovieFox servers live in their own registry.  Keeping this resolver
 // thin makes it possible to add/remove servers without editing extraction code.
 const PROVIDERS = MOVIEFOX_SERVERS;
-const LINK_RE = /hubcloud|hubdrive|greenmotors|gdflix|megaplay|streamtape|voe\.|pixeldrain|gofile|driveleech|vegadrive|fastdl|filebee|filepress|vcloud|gpdl|10gbps|gdshine|\.r2\.dev/i;
+const LINK_RE = /hubcloud|hubdrive|greenmotors|gdflix|megaplay|streamtape|voe\.|pixeldrain|gofile|driveleech|vegadrive|fastdl|filebee|filepress|vcloud|gpdl|10gbps|gdshine|\.r2\.dev|download|\.mp4(?:\?|$)|\.m3u8(?:\?|$)/i;
 
 function normalizeTitle(value) {
   return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -22,7 +22,10 @@ function absolute(href, base) {
 }
 async function search(provider, title, year) {
   if (provider[2] === "api") return [];
-  const q = encodeURIComponent(title);
+  // Most of the JustPlay sites index the release year. Including it avoids
+  // matching a similarly named series and fixes providers that require the
+  // year in their search query.
+  const q = encodeURIComponent(`${title} ${year || ""}`.trim());
   const url = provider[2] === "json"
     ? `${provider[1]}/search.php?q=${q}`
     : `${provider[1]}/?s=${q}`;
@@ -43,8 +46,11 @@ async function links(provider, post) {
   try {
     const { data } = await axios.get(post.url, { timeout: 9000, headers: { "User-Agent": UA, Referer: provider[1] + "/" } });
     const $ = cheerio.load(String(data));
-    return $("a[href]").map((_, el) => ({ href: absolute($(el).attr("href") || "", post.url), label: $(el).text().replace(/\s+/g, " ").trim() }))
-      .get().filter(x => /^https?:\/\//i.test(x.href) && LINK_RE.test(x.href + " " + x.label)).slice(0, 10);
+    const rows = $("a[href], video source, video").map((_, el) => ({
+      href: absolute($(el).attr("href") || $(el).attr("src") || "", post.url),
+      label: ($(el).attr("aria-label") || $(el).text() || "").replace(/\s+/g, " ").trim()
+    })).get();
+    return rows.filter(x => /^https?:\/\//i.test(x.href) && LINK_RE.test(x.href + " " + x.label)).slice(0, 12);
   } catch { return []; }
 }
 async function getStreams({ title, year, type }) {
