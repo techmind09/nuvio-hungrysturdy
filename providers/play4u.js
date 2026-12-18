@@ -220,7 +220,7 @@ async function getPlay4uMeta(type, rawId) {
   if (!encodedPath) return null;
   const watchPath = decodeURIComponent(encodedPath);
   const base = await refreshPlay4uDomain();
-  if (!/^\/(?![\/\\])/.test(watchPath)) return null;
+  if (!watchPath.startsWith("/") || watchPath.startsWith("//") || watchPath.includes("\\")) return null;
   const pageUrl = usableLink(base, watchPath);
   if (!pageUrl || new URL(pageUrl).origin !== new URL(base).origin) return null;
 
@@ -360,3 +360,4 @@ module.exports = {
   getPlay4uMeta,
   resolvePlay4uStreams
 };
+
