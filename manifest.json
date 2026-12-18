@@ -2,17 +2,18 @@
   "id": "com.techmind09.hungrysturdy",
   "name": "HungrySturdy MovieFox",
   "description": "HungrySturdy multi-server MovieFox provider for Nuvio (All APIs + Kotlin ports + Strict Title Match)",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "scrapers": [
     {
       "id": "moviefox",
       "name": "MovieFox",
       "description": "HungrySturdy multi-server MovieFox provider (Castle, NetMirror, FlixQuest, Sflix, MovieBox, RKMovies, MX Player, VixSrc, ToonPlay, PlayDramaFlix, Play4u, DashReels, DramaVerse, HindiDrama, KatDrama, India4Movies, KMMovies, Prmovies, SkymoviesHD, OlaMovies, Dramacool, AniVortex, YouTube & JustPlay)",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "author": "techmind09",
       "supportedTypes": [
         "movie",
-        "tv"
+        "tv",
+        "series"
       ],
       "filename": "providers/moviefox.js",
       "enabled": true,
@@ -40,4 +41,3 @@
     }
   ]
 }
-
