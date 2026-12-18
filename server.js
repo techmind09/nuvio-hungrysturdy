@@ -16,11 +16,12 @@ function getLanIp() {
 
 const server = app.listen(port, host, () => {
   const lanIp = getLanIp();
-  console.log("MovieFox Local v1.14.0 is running.");
+  console.log("MovieFox Nuvio v2.0.0 is running.");
   console.log(`Local Manifest : http://127.0.0.1:${port}/manifest.json`);
   console.log(`LAN Manifest   : http://${lanIp}:${port}/manifest.json`);
   console.log(`Health Check   : http://127.0.0.1:${port}/health`);
-  console.log(`Server List    : http://127.0.0.1:${port}/servers`);
+  console.log(`Server Map     : http://127.0.0.1:${port}/servers`);
+  console.log(`Live Debug     : http://127.0.0.1:${port}/debug?title=Pushpa&year=2021&type=movie`);
 });
 
 server.on("error", async (e) => {
@@ -42,3 +43,4 @@ server.on("error", async (e) => {
   }
   process.exitCode = 1;
 });
+
