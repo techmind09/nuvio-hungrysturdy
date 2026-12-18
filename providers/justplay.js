@@ -2,21 +2,26 @@ const { getStreamsForSite } = require("./siteProvider");
 const { JUSTPLAY_SERVERS } = require("./justplayServers");
 const { MOVIEBOX_SERVERS } = require("./movieboxServers");
 
+const DEDICATED_HOSTS = new Set(["mydverse.com", "hindidrama.net", "katdrama.org"]);
+
 const ALL_SERVERS = [];
 const seenUrls = new Set();
 for (const entry of [...JUSTPLAY_SERVERS, ...MOVIEBOX_SERVERS]) {
   const [name, baseUrl, mode] = entry;
   const clean = String(baseUrl || "").replace(/\/+$/, "").toLowerCase();
   if (!clean || seenUrls.has(clean)) continue;
+  let host = "";
+  try { host = new URL(clean).hostname.replace(/^www\./, ""); } catch {}
+  if (DEDICATED_HOSTS.has(host)) continue;
   seenUrls.add(clean);
   ALL_SERVERS.push([name, baseUrl, mode || "html"]);
 }
 
-function getServerTasks({ title, year, type, season, episode }) {
+function getServerTasks({ title, altTitles = [], year, type, season, episode }) {
   if (!title) return [];
   return ALL_SERVERS.map(([name, baseUrl, mode]) => ({
     name,
-    run: () => getStreamsForSite({ name, baseUrl, mode, title, year, type, season, episode }).catch(() => [])
+    run: () => getStreamsForSite({ name, baseUrl, mode, title, altTitles, year, type, season, episode }).catch(() => [])
   }));
 }
 
