@@ -220,7 +220,7 @@ async function getPlay4uMeta(type, rawId) {
   if (!encodedPath) return null;
   const watchPath = decodeURIComponent(encodedPath);
   const base = await refreshPlay4uDomain();
-  if (!/^\/(?![\/\])/.test(watchPath)) return null;
+  if (!/^\/(?![\/\\])/.test(watchPath)) return null;
   const pageUrl = usableLink(base, watchPath);
   if (!pageUrl || new URL(pageUrl).origin !== new URL(base).origin) return null;
 
