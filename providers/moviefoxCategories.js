@@ -131,8 +131,33 @@ function toMeta(item, type) {
 }
 
 function extractTmdbNumber(id) {
-  const match = String(id || "").match(/^tmdb:(?:(?:movie|series):)?([0-9]+)$/);
+  const match = String(id || "").match(/^tmdb:(?:(?:movie|series|tv):)?([0-9]+)$/);
   return match?.[1] || "";
+}
+
+async function resolveTmdbFromWeb(type, tmdbId) {
+  try {
+    const kind = type === "series" ? "tv" : "movie";
+    const { data: html } = await axios.get(`https://www.themoviedb.org/${kind}/${tmdbId}`, {
+      timeout: 3500,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9"
+      }
+    });
+    const text = String(html || "");
+    const titleTag = text.match(/<title>([^<]+)<\/title>/i)?.[1] || "";
+    const ogTitle = text.match(/property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1]
+      || text.match(/content=["']([^"']+)["'][^>]+property=["']og:title["']/i)?.[1] || "";
+    const cleanedTitleTag = titleTag.replace(/\s*[—–-]\s*The Movie Database.*$/i, "").trim();
+    const yearMatch = cleanedTitleTag.match(/\((\d{4})\)/);
+    const title = (ogTitle || cleanedTitleTag.replace(/\(\d{4}\)/g, "")).replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#039;|&apos;/g, "'").trim();
+    const year = yearMatch?.[1] || "";
+    const imdbId = text.match(/imdb\.com\/title\/(tt\d+)/i)?.[1] || "";
+    return title ? { title, year, imdbId } : {};
+  } catch {
+    return {};
+  }
 }
 
 async function fetchMeta(type, id) {
@@ -159,18 +184,22 @@ async function fetchMeta(type, id) {
 }
 
 async function resolveId(type, tmdbId) {
-  try {
-    if (!tmdbId || !hasTmdbKey()) return {};
-    const path = type === "series" ? "tv" : "movie";
-    const { data } = await tmdbRequest(`/${path}/${tmdbId}`, { append_to_response: "external_ids" });
-    return {
-      title: data.title || data.name || "",
-      year: (data.release_date || data.first_air_date || "").slice(0, 4),
-      imdbId: data.imdb_id || data.external_ids?.imdb_id || ""
-    };
-  } catch (_) {
-    return {};
+  if (!tmdbId) return {};
+  if (hasTmdbKey()) {
+    try {
+      const path = type === "series" ? "tv" : "movie";
+      const { data } = await tmdbRequest(`/${path}/${tmdbId}`, { append_to_response: "external_ids" });
+      const title = data.title || data.name || "";
+      if (title) {
+        return {
+          title,
+          year: (data.release_date || data.first_air_date || "").slice(0, 4),
+          imdbId: data.imdb_id || data.external_ids?.imdb_id || ""
+        };
+      }
+    } catch (_) {}
   }
+  return resolveTmdbFromWeb(type, tmdbId);
 }
 
 async function fallbackCatalog(mode, type, { skip = 0, search = "", genre = "" }) {
@@ -297,3 +326,4 @@ function decodeLive(id) {
 }
 
 module.exports = { catalogs, fetchCatalog, fetchMeta, resolveId, liveMeta, liveStream };
+
