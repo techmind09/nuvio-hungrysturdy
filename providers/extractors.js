@@ -169,11 +169,11 @@ async function resolveExtractorUrl(hostUrl, referer = "", depth = 0) {
     // 6. Direct media URLs in raw or escaped scripts (JWPlayer, Plyr, JSON)
     const cleanHtml = html.replace(/\\\//g, "/");
     const mediaPatterns = [
-      /(https?:\/\/[^\s"'<>\]+\.(?:m3u8|mp4|mkv|mpd)(?:\?[^\s"'<>\]*)?)/i,
-      /(https?:\/\/[^\s"'<>\]*pixeldrain\.(?:com|dev|net)\/(?:u|api\/file)\/[a-zA-Z0-9]+[^\s"'<>\]*)/i,
-      /(https?:\/\/video-downloads\.googleusercontent\.com\/[^\s"'<>\]+)/i,
-      /(https?:\/\/[^\s"'<>\]+\.r2\.dev\/[^\s"'<>\]+)/i,
-      /(https?:\/\/[^\s"'<>\]+r2\.cloudflarestorage\.com\/[^\s"'<>\]+)/i
+      /(https?:\/\/[^\s"'<>\\]+\.(?:m3u8|mp4|mkv|mpd)(?:\?[^\s"'<>\\]*)?)/i,
+      /(https?:\/\/[^\s"'<>\\]*pixeldrain\.(?:com|dev|net)\/(?:u|api\/file)\/[a-zA-Z0-9]+[^\s"'<>\\]*)/i,
+      /(https?:\/\/video-downloads\.googleusercontent\.com\/[^\s"'<>\\]+)/i,
+      /(https?:\/\/[^\s"'<>\\]+\.r2\.dev\/[^\s"'<>\\]+)/i,
+      /(https?:\/\/[^\s"'<>\\]+r2\.cloudflarestorage\.com\/[^\s"'<>\\]+)/i
     ];
 
     for (const re of mediaPatterns) {
