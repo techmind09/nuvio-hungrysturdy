@@ -1,25 +1,16 @@
-// Aggregate server definitions so the resolver only imports one registry.
+// Central MovieFox registry. Each resolver family is kept separate because its
+// protocol and authentication are different.
 const { ANIVORTEX_SERVERS } = require("./anivortex");
 const { MOVIEBOX_SERVERS } = require("./movieboxServers");
 const { JUSTPLAY_SERVERS } = require("./justplayServers");
-
-const MOVIEFOX_SERVERS = [
-  ...JUSTPLAY_SERVERS,
-  ...MOVIEBOX_SERVERS,
-  ...ANIVORTEX_SERVERS
-];
-
-// The stream API calls these helpers for IMDb and TMDB IDs. Preserve the
-// supplied metadata even when no external TMDB lookup is configured.
-async function resolveTmdbInfo({ imdbId = "", tmdbId = "", title = "", year = "" } = {}) {
-  return { imdbId, tmdbId, title, year };
-}
-
-// The stream handler schedules MovieBox separately so slow site resolvers
-// cannot delay its results. Load JustPlay lazily to avoid a circular import.
+const MOVIEFOX_SERVERS = [...JUSTPLAY_SERVERS, ...MOVIEBOX_SERVERS, ...ANIVORTEX_SERVERS];
+async function resolveTmdbInfo({imdbId="",tmdbId="",title="",year=""}={}) { return {imdbId,tmdbId,title,year}; }
 async function getStreams(details) {
-  if (!details?.title) return [];
-  return require("./justplay").getStreams(details);
+  if (!details || !details.title) return [];
+  const [justplay, moviebox] = await Promise.all([
+    require("./justplay").getStreams(details).catch(()=>[]),
+    require("./moviebox").getStreams(details).catch(()=>[])
+  ]);
+  return [...justplay, ...moviebox];
 }
-
-module.exports = { MOVIEFOX_SERVERS, resolveTmdbInfo, getStreams };
+module.exports={MOVIEFOX_SERVERS,resolveTmdbInfo,getStreams};
