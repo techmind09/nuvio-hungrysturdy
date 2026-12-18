@@ -1,5 +1,6 @@
 const axios = require("axios");
 const crypto = require("crypto");
+const { rankMatches, normalizeQuality, shortLangTag } = require("./titleMatcher");
 
 const HOSTS = [
   "https://api3.aoneroom.com",
@@ -70,7 +71,7 @@ async function request(base, path, params = {}, body, alt = false) {
     method: payload === undefined ? "GET" : "POST",
     data: payload,
     headers,
-    timeout: 5500,
+    timeout: 4200,
     maxRedirects: 0,
     validateStatus: () => true
   });
@@ -123,16 +124,7 @@ function policyUrl(cookie) {
   return null;
 }
 
-function parseQuality(res = "") {
-  for (const q of ["2160", "1440", "1080", "720", "480", "360"]) {
-    if (String(res).includes(q)) return `${q}p`;
-  }
-  return "HD";
-}
-
-const normalized = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-
-async function getStreams({ type, title, season, episode }) {
+async function getStreams({ type, title, altTitles = [], year, season, episode }) {
   if (!title) return [];
   try {
     const data = await call("/wefeed-mobile-bff/subject-api/search/v2", {}, {
@@ -150,63 +142,74 @@ async function getStreams({ type, title, season, episode }) {
     ];
 
     const wantedType = type === "series" ? 2 : 1;
-    const wantNorm = normalized(title);
     const seenSubj = new Set();
-    const matches = candidates
-      .filter((x) => {
-        const sid = String(x?.subjectId || x?.id || "");
-        if (!sid || seenSubj.has(sid)) return false;
-        if (Number(x.subjectType || wantedType) !== wantedType) return false;
-        const candNorm = normalized(x.title || x.name);
-        if (!candNorm || !wantNorm) return false;
-        const ok = candNorm === wantNorm || candNorm.includes(wantNorm) || wantNorm.includes(candNorm);
-        if (ok) seenSubj.add(sid);
-        return ok;
-      })
-      .slice(0, 3);
+    const mapped = [];
+    for (const x of candidates) {
+      const sid = String(x?.subjectId || x?.id || "");
+      const candTitle = x?.title || x?.name || "";
+      if (!sid || !candTitle || seenSubj.has(sid)) continue;
+      if (Number(x.subjectType || wantedType) !== wantedType) continue;
+      seenSubj.add(sid);
+      mapped.push({
+        ...x,
+        id: sid,
+        title: String(candTitle).split("[")[0].trim(),
+        type: wantedType === 2 ? "series" : "movie",
+        year: Number(String(x.releaseDate || "").slice(0, 4)) || 0
+      });
+    }
+
+    const ranked = rankMatches(mapped, title, (x) => x.title, { year, type, season, altTitles }, 45, 3);
+    if (!ranked.length) return [];
 
     const streams = [];
     const seenUrl = new Set();
 
-    for (const subject of matches) {
-      const id = String(subject.subjectId || subject.id);
-      const params = {
-        subjectId: id,
-        se: String(type === "series" ? season || 1 : 0),
-        ep: String(type === "series" ? episode || 1 : 0)
-      };
+    await Promise.all(
+      ranked.map(async ({ item: subject, score, matchedTitle }) => {
+        const id = subject.id;
+        const params = {
+          subjectId: id,
+          se: String(type === "series" ? season || 1 : 0),
+          ep: String(type === "series" ? episode || 1 : 0)
+        };
 
-      for (const endpoint of ["play-info/v2", "play-info"]) {
-        let info;
-        try {
-          info = await call(`/wefeed-mobile-bff/subject-api/${endpoint}`, params, undefined, endpoint.endsWith("/v2"));
-        } catch (_) {
-          continue;
+        for (const endpoint of ["play-info/v2", "play-info"]) {
+          let info;
+          try {
+            info = await call(`/wefeed-mobile-bff/subject-api/${endpoint}`, params, undefined, endpoint.endsWith("/v2"));
+          } catch (_) {
+            continue;
+          }
+
+          for (const stream of Array.isArray(info.streams) ? info.streams : []) {
+            const rawUrl = stream.url || "";
+            const url = policyUrl(stream.signCookie) || rawUrl;
+            if (!/^https?:\/\//.test(url)) continue;
+            if (url.includes("b164fbfb4347792950bdfbfb563d39d9")) continue;
+            if (url === rawUrl && rawUrl.includes("/other/2026/09/")) continue;
+            if (seenUrl.has(url)) continue;
+            seenUrl.add(url);
+
+            const langTag = shortLangTag(stream.lanName || "");
+            const headers = { ...(stream.headers || {}) };
+            if (stream.signCookie) headers.Cookie = stream.signCookie;
+            streams.push({
+              provider: "MovieBox",
+              server: `🎬 MovieBox${langTag ? ` • ${langTag}` : ` • ${stream.codecName || stream.format || "Direct"}`}`,
+              quality: normalizeQuality(stream.resolutions || stream.resolution),
+              lang: stream.lanName || "Original",
+              info: `${matchedTitle}${stream.format ? ` • ${stream.format}` : ""}`,
+              url,
+              headers,
+              matchScore: score,
+              matchedTitle
+            });
+          }
+          if (streams.length) break;
         }
-
-        for (const stream of Array.isArray(info.streams) ? info.streams : []) {
-          const rawUrl = stream.url || "";
-          const url = policyUrl(stream.signCookie) || rawUrl;
-          if (!/^https?:\/\//.test(url)) continue;
-          if (url.includes("b164fbfb4347792950bdfbfb563d39d9")) continue;
-          if (url === rawUrl && rawUrl.includes("/other/2026/09/")) continue;
-          if (seenUrl.has(url)) continue;
-          seenUrl.add(url);
-
-          const headers = { ...(stream.headers || {}) };
-          if (stream.signCookie) headers.Cookie = stream.signCookie;
-          streams.push({
-            provider: "MovieBox",
-            server: `MovieBox • ${stream.codecName || stream.format || "Direct"}`,
-            quality: parseQuality(stream.resolutions || stream.resolution),
-            info: `${subject.title || title}${stream.format ? ` • ${stream.format}` : ""}`,
-            url,
-            headers
-          });
-        }
-        if (streams.length) break;
-      }
-    }
+      })
+    );
 
     return streams;
   } catch (error) {
@@ -216,3 +219,4 @@ async function getStreams({ type, title, season, episode }) {
 }
 
 module.exports = { getStreams };
+
