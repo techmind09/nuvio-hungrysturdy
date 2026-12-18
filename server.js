@@ -1,21 +1,44 @@
+const os = require("os");
+const app = require("./api");
 
-const app=require("./api");
-const port=7000;
-const host="127.0.0.1";
-const server=app.listen(port,host,()=>{
- console.log("MovieFox Local 1.6.2 is running. Keep this window open while using Stremio Web.");
- console.log("Open https://web.stremio.com/ in Brave. Press Ctrl+C here to stop MovieFox Local.");
+const port = Number(process.env.PORT) || 7000;
+const host = process.env.HOST || "0.0.0.0";
+
+function getLanIp() {
+  const nets = os.networkInterfaces();
+  for (const list of Object.values(nets)) {
+    for (const net of list || []) {
+      if (net.family === "IPv4" && !net.internal) return net.address;
+    }
+  }
+  return "127.0.0.1";
+}
+
+const server = app.listen(port, host, () => {
+  const lanIp = getLanIp();
+  console.log("MovieFox Local v1.14.0 is running.");
+  console.log(`Local Manifest : http://127.0.0.1:${port}/manifest.json`);
+  console.log(`LAN Manifest   : http://${lanIp}:${port}/manifest.json`);
+  console.log(`Health Check   : http://127.0.0.1:${port}/health`);
+  console.log(`Server List    : http://127.0.0.1:${port}/servers`);
 });
-server.on("error",async e=>{
- if(e.code==="EADDRINUSE"){
-   try{
-     const r=await fetch("http://127.0.0.1:7000/manifest.json",{signal:AbortSignal.timeout(2500),redirect:"error"});
-     if((await r.json()).id==="com.hungrysturdy.moviefox.local"){
-        console.log("MovieFox Local is already running. Open https://web.stremio.com/ in Brave.");
+
+server.on("error", async (e) => {
+  if (e.code === "EADDRINUSE") {
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/manifest.json`, {
+        signal: AbortSignal.timeout(2500),
+        redirect: "error"
+      });
+      const data = await r.json();
+      if (data?.id === "com.hungrysturdy.moviefox.local") {
+        console.log(`MovieFox Local is already running on port ${port}.`);
         return;
-     }
-   }catch{}
-   console.error("Another app is using port 7000.");
- }else console.error("Unable to start MovieFox Local.",e.code);
- process.exitCode=1;
+      }
+    } catch {}
+    console.error(`Another app is already using port ${port}.`);
+  } else {
+    console.error("Unable to start MovieFox Local:", e.code || e.message);
+  }
+  process.exitCode = 1;
 });
