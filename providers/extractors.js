@@ -1,14 +1,14 @@
 const axios = require("axios");
 const cheerio = require("cheerio");
 
-const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 function detectHost(url = "") {
   const u = String(url).toLowerCase();
   if (u.includes("hubcloud")) return "HubCloud";
   if (u.includes("gdflix")) return "GDFlix";
   if (u.includes("megaplay")) return "MegaPlay";
-  if (u.includes("pixeldrain.")) return "Pixeldrain";
+  if (u.includes("pixeldrain.") || u.includes("pixelserver")) return "Pixeldrain";
   if (u.includes("xcloud")) return "XCloud";
   if (u.includes("voe.")) return "Voe";
   if (u.includes("streamtape.")) return "StreamTape";
@@ -60,11 +60,11 @@ async function resolveGoFile(hostUrl) {
   const match = hostUrl.match(/gofile\.io\/d\/([a-zA-Z0-9]+)/i);
   if (!match?.[1]) return null;
   try {
-    const acc = await axios.post("https://api.gofile.io/accounts", {}, { timeout: 3500, headers: { "User-Agent": UA } });
+    const acc = await axios.post("https://api.gofile.io/accounts", {}, { timeout: 3000, headers: { "User-Agent": UA } });
     const token = acc?.data?.data?.token;
     if (!token) return null;
     const { data } = await axios.get(`https://api.gofile.io/contents/${match[1]}?wt=4fd6sg89d7s6`, {
-      timeout: 4000,
+      timeout: 3500,
       headers: { "User-Agent": UA, Authorization: `Bearer ${token}` }
     });
     const children = Object.values(data?.data?.children || {});
@@ -115,7 +115,7 @@ async function resolveExtractorUrl(hostUrl, referer = "", depth = 0) {
 
     const resp = await axios.get(hostUrl, {
       headers,
-      timeout: 4500,
+      timeout: 3800,
       maxRedirects: 4,
       validateStatus: (s) => s >= 200 && s < 400
     });
