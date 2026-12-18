@@ -496,8 +496,7 @@ async function resolveNetNaijaStreams(streamIdStr) {
           if (!candDomains.includes(wd)) candDomains.push(wd);
         }
 
-        let gotWeb = false;
-        for (const domain of candDomains.slice(0, 3)) {
+        const webTasks = candDomains.slice(0, 2).map(async (domain) => {
           try {
             const playUrl =
               `${domain}/wefeed-h5api-bff/subject/play?subjectId=${t.sid}` +
@@ -515,10 +514,10 @@ async function resolveNetNaijaStreams(streamIdStr) {
                 "x-no-high-risk-restrict": "0",
                 ...(cachedBearer ? { Authorization: `Bearer ${cachedBearer}` } : {})
               },
-              timeout: 4500
+              timeout: 3800
             });
             const wData = playJson?.data;
-            if (!wData) continue;
+            if (!wData) return;
 
             for (const g of [
               { arr: wData.dash, kind: "DASH" },
@@ -549,18 +548,16 @@ async function resolveNetNaijaStreams(streamIdStr) {
                   url: finalUrl,
                   headers: hdrs
                 });
-                gotWeb = true;
               }
             }
-            if (gotWeb) break;
           } catch {}
-        }
+        });
 
-        if (!gotWeb) {
+        const mobTask = (async () => {
           try {
             const mobUrl = `${host}/wefeed-mobile-bff/subject-api/play-info?subjectId=${t.sid}&se=${season}&ep=${episode}`;
             const mobHeaders = await buildAuthHeaders("GET", mobUrl);
-            const { data: mobJson } = await axios.get(mobUrl, { headers: mobHeaders, timeout: 4500 });
+            const { data: mobJson } = await axios.get(mobUrl, { headers: mobHeaders, timeout: 3800 });
             for (const st of mobJson?.data?.streams || []) {
               const rawUrl = st?.url;
               if (!rawUrl || !String(rawUrl).startsWith("http")) continue;
@@ -583,7 +580,9 @@ async function resolveNetNaijaStreams(streamIdStr) {
               });
             }
           } catch {}
-        }
+        })();
+
+        await Promise.all([...webTasks, mobTask]);
       })
     );
   } catch (err) {
@@ -600,3 +599,4 @@ module.exports = {
   getNetNaijaMeta,
   resolveNetNaijaStreams
 };
+
