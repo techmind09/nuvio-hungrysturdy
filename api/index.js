@@ -369,6 +369,21 @@ async function collect(type, id) {
 
     if (parsed.tmdbId) Object.assign(tmdbInfo, await moviefoxCategories.resolveId(type, parsed.tmdbId));
 
+    // Cinemeta fallback: Nuvio sends TMDB IDs, and hosted Vercel may not have a TMDB key.
+    if (parsed.tmdbId && !tmdbInfo.title) {
+      const cinemetaType = type === "series" ? "series" : "movie";
+      const cinemetaId = `tmdb:${cinemetaType}:${parsed.tmdbId}`;
+      const fallbackMeta = await axios
+        .get(CINEMETA_BASE + "/meta/" + cinemetaType + "/" + encodeURIComponent(cinemetaId) + ".json", { timeout: 6500 })
+        .then(r => r.data?.meta || null)
+        .catch(() => null);
+      if (fallbackMeta) {
+        tmdbInfo.title = fallbackMeta.name || fallbackMeta.title || "";
+        tmdbInfo.year = fallbackMeta.releaseInfo || fallbackMeta.year || "";
+        tmdbInfo.imdbId = tmdbInfo.imdbId || fallbackMeta.imdb_id || "";
+      }
+    }
+
     const title = metaObj?.name || tmdbInfo.title;
     const year = metaObj?.releaseInfo || metaObj?.year || tmdbInfo.year;
     if (!title && !tmdbInfo.tmdbId && !tmdbInfo.imdbId) return [];
