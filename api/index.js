@@ -11,20 +11,21 @@ const moviefoxServers = require("../providers/moviefoxServers");
 const moviebox = require("../providers/moviebox");
 const penguplay = require("../providers/penguplay");
 const moviefoxCategories = require("../providers/moviefoxCategories");
+const { pickBestMatch, qualityScore, slugToTitleAndYear } = require("../providers/titleMatcher");
 
 const hosted = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV || process.env.VERCEL_URL);
-const STREAM_DEADLINE_MS = hosted ? 8200 : 15000;
-const HANDLER_DEADLINE_MS = hosted ? 9200 : 18000;
+const STREAM_DEADLINE_MS = Number(process.env.STREAM_DEADLINE_MS) || (hosted ? 12500 : 18000);
+const HANDLER_DEADLINE_MS = STREAM_DEADLINE_MS + 1500;
 
 const catalogs = [...moviefoxCategories.catalogs];
 if (!catalogs.length) throw new Error("No MovieFox catalogs loaded");
 
 const manifest = {
   id: hosted ? "com.hungrysturdy.moviefox" : "com.hungrysturdy.moviefox.local",
-  version: "1.15.0",
+  version: "2.1.0",
   name: hosted ? "MovieFox" : "MovieFox Local",
   logo: "https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg",
-  description: "MovieFox categories, live TV, sports & multi-server streams for Nuvio and Stremio.",
+  description: "MovieFox v2.1 — TMDB, Sflix & all Provider.kt servers matched by title, live TV & sports.",
   types: ["movie", "series", "tv"],
   idPrefixes: ["tt", "tmdb:", "fox-live:", "nnb:", "p4u:", "sflix:"],
   resources: [
@@ -42,6 +43,11 @@ const sources = {
   p4u: [(k, t, x) => play4u.fetchPlay4uCatalog({ ...x, catKey: k, type: t }), play4u.getPlay4uMeta, play4u.resolvePlay4uStreams],
   sflix: [(k, t, x) => sflix.fetchCategoryMetas(k, x), sflix.getSflixMeta, sflix.resolveFromSflixId]
 };
+
+function safeDecode(val) {
+  const s = String(val || "").trim();
+  try { return decodeURIComponent(s); } catch { return s; }
+}
 
 const cache = new Map();
 function cached(k, fn, ms = 300000) {
@@ -65,6 +71,8 @@ function cached(k, fn, ms = 300000) {
   cache.set(k, { p, exp: Date.now() + ms });
   return p;
 }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function within(task, ms, fallback) {
   let timer;
@@ -137,11 +145,11 @@ builder.defineCatalogHandler(async ({ type, id, extra = {} }) => {
 function getSourceMeta(type, id) {
   const src = String(id).split(":")[0];
   if (!Object.hasOwn(sources, src) || !manifest.types.includes(type)) return null;
-  return cached("meta:" + type + ":" + id, () => sources[src][1](type, id), 120000);
+  return cached("meta:" + type + ":" + id, () => sources[src][1](type, id), 180000);
 }
 
 builder.defineMetaHandler(async ({ type, id }) => {
-  const decodedId = decodeURIComponent(String(id || ""));
+  const decodedId = safeDecode(id);
   if (!manifest.types.includes(type)) return { meta: null };
   if (type === "tv" && decodedId.startsWith("fox-live:")) return { meta: moviefoxCategories.liveMeta(decodedId) };
 
@@ -156,9 +164,7 @@ builder.defineMetaHandler(async ({ type, id }) => {
         const cinemeta = await cached("cinemeta:" + type + ":" + info.imdbId, () => fetchCinemeta(type, info.imdbId).catch(() => null), 180000);
         if (cinemeta) return { meta: { ...cinemeta, id: decodedId } };
       }
-      if (info?.title) {
-        return { meta: { id: decodedId, type, name: info.title, releaseInfo: info.year || undefined } };
-      }
+      if (info?.title) return { meta: { id: decodedId, type, name: info.title, releaseInfo: info.year || undefined } };
     }
     return { meta: null };
   }
@@ -174,43 +180,41 @@ builder.defineMetaHandler(async ({ type, id }) => {
   return { meta };
 });
 
-const norm = (x) => String(x || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-
-async function matchSource(src, type, meta, se, ep) {
+async function matchSource(src, label, type, meta, se, ep) {
   const [list, , resolve] = sources[src];
   const catKey = src === "nnb" ? "trending_movies" : src === "sflix" ? "featured" : "movies";
-  let hits = await list(catKey, type, { search: meta.name });
-  if ((!hits || !hits.length) && meta.name.includes(":")) {
-    hits = await list(catKey, type, { search: meta.name.split(":")[0].trim() });
+  const queries = [meta.name, ...(Array.isArray(meta.altTitles) ? meta.altTitles : [])].filter(Boolean);
+
+  let picked = null;
+  for (const q of queries.slice(0, 2)) {
+    let hits = await list(catKey, type, { search: q });
+    if ((!hits || !hits.length) && q.includes(":")) {
+      hits = await list(catKey, type, { search: q.split(":")[0].trim() });
+    }
+    const typedHits = (hits || []).filter((x) => x?.type === type);
+    picked = pickBestMatch(typedHits, meta.name, (x) => x.name, { year: meta.year, type, season: se, altTitles: meta.altTitles }, 48);
+    if (picked) break;
   }
-  const wanted = norm(meta.name);
-  const shortWanted = norm(meta.name.split(":")[0]);
-  const hit = (hits || []).find((x) => {
-    if (x.type !== type) return false;
-    const candidate = norm(x.name);
-    if (!candidate || !wanted) return false;
-    if (candidate === wanted || candidate.includes(wanted) || wanted.includes(candidate)) return true;
-    if (shortWanted && shortWanted.length >= 4 && (candidate === shortWanted || candidate.includes(shortWanted))) return true;
-    const a = new Set(candidate.match(/[\p{L}\p{N}]+/gu) || []);
-    const b = (wanted.match(/[\p{L}\p{N}]+/gu) || []).filter((token) => token.length > 1);
-    return b.length > 0 && b.every((token) => a.has(token));
-  });
-  if (!hit) return [];
+  if (!picked) return [];
 
-  const m = await getSourceMeta(type, hit.id);
-  const year = parseInt(meta.releaseInfo || meta.year, 10);
-  if (!m || m.type !== type || (year && m.year && Math.abs(year - Number(m.year)) > 2)) return [];
+  const m = await getSourceMeta(type, picked.item.id);
+  if (!m || m.type !== type) return [];
+  const sid = type === "movie"
+    ? m._movieStreamId
+    : m.videos?.find((v) => Number(v.season) === Number(se) && Number(v.episode) === Number(ep))?.id;
+  if (!sid) return [];
 
-  const sid =
-    type === "movie"
-      ? m._movieStreamId
-      : m.videos?.find((v) => Number(v.season) === Number(se) && Number(v.episode) === Number(ep))?.id;
-
-  return sid ? resolve(sid) : [];
+  const rows = await resolve(sid);
+  return (rows || []).map((r) => ({
+    ...r,
+    server: r.server || label,
+    matchScore: picked.score,
+    matchedTitle: picked.matchedTitle
+  }));
 }
 
 function parseStreamId(rawId) {
-  const id = decodeURIComponent(String(rawId || "")).trim();
+  const id = safeDecode(rawId);
   if (/^tt\d+(:\d+:\d+)?$/.test(id)) {
     const [imdb, se, ep] = id.split(":");
     return { kind: "imdb", imdbId: imdb, tmdbId: "", se: Number(se) || 1, ep: Number(ep) || 1 };
@@ -226,23 +230,37 @@ async function resolveMetadata(type, parsed) {
   let title = "";
   let year = "";
   let imdbId = parsed.imdbId || "";
-  const tmdbId = parsed.tmdbId || "";
+  let tmdbId = parsed.tmdbId || "";
+  let altTitles = [];
 
   if (parsed.imdbId) {
-    const metaObj = await cached("cinemeta:" + type + ":" + parsed.imdbId, () => fetchCinemeta(type, parsed.imdbId).catch(() => null), 180000);
+    const [metaObj, foundTmdb] = await Promise.all([
+      cached("cinemeta:" + type + ":" + parsed.imdbId, () => fetchCinemeta(type, parsed.imdbId).catch(() => null), 180000),
+      cached("find-tmdb:" + type + ":" + parsed.imdbId, () => moviefoxCategories.findTmdbId({ imdbId: parsed.imdbId, type }), 300000)
+    ]);
     if (metaObj) {
       title = metaObj.name || "";
       year = String(metaObj.releaseInfo || metaObj.year || "").slice(0, 4);
     }
+    if (foundTmdb) tmdbId = foundTmdb;
+    if (!tmdbId && title) {
+      tmdbId = await cached("find-tmdb-t:" + type + ":" + title + ":" + year, () => moviefoxCategories.findTmdbId({ title, year, type }), 300000) || "";
+    }
+    if (tmdbId) {
+      const tmdbInfo = await cached("resolve-tmdb:" + type + ":" + tmdbId, () => moviefoxCategories.resolveId(type, tmdbId), 300000);
+      if (tmdbInfo) {
+        if (!title && tmdbInfo.title) title = tmdbInfo.title;
+        if (!year && tmdbInfo.year) year = String(tmdbInfo.year).slice(0, 4);
+        altTitles = Array.isArray(tmdbInfo.altTitles) ? tmdbInfo.altTitles : [];
+        if (tmdbInfo.title && tmdbInfo.title !== title && !altTitles.includes(tmdbInfo.title)) altTitles.unshift(tmdbInfo.title);
+      }
+    }
   } else if (parsed.tmdbId) {
-    const tmdbResolved = await cached(
-      "resolve-tmdb:" + type + ":" + parsed.tmdbId,
-      () => moviefoxCategories.resolveId(type, parsed.tmdbId),
-      180000
-    );
+    const tmdbResolved = await cached("resolve-tmdb:" + type + ":" + parsed.tmdbId, () => moviefoxCategories.resolveId(type, parsed.tmdbId), 180000);
     title = tmdbResolved?.title || "";
     year = String(tmdbResolved?.year || "").slice(0, 4);
     imdbId = tmdbResolved?.imdbId || "";
+    altTitles = Array.isArray(tmdbResolved?.altTitles) ? tmdbResolved.altTitles : [];
 
     if (!title && imdbId) {
       const metaObj = await cached("cinemeta:" + type + ":" + imdbId, () => fetchCinemeta(type, imdbId).catch(() => null), 180000);
@@ -253,50 +271,117 @@ async function resolveMetadata(type, parsed) {
     }
   }
 
-  return { title, year, imdbId, tmdbId };
+  return { title, year, imdbId, tmdbId, altTitles };
 }
 
-async function runAllProviders({ type, id, info, se = 1, ep = 1, deadlineMs = STREAM_DEADLINE_MS, trackReport = false }) {
-  const effectiveMeta = { name: info.title, year: info.year, releaseInfo: info.year };
-  const taskDefs = [];
+// Resolve title, year, se, ep, tmdbId AND native target stream ID for sflix: / nnb: / p4u: category items!
+async function resolveSourceItemContext(src, type, id) {
+  const parts = id.split(":");
+  let title = "";
+  let year = "";
+  let se = 1;
+  let ep = 1;
+  let target = id;
+  let altTitles = [];
 
-  if (info.title) {
-    taskDefs.push({
-      name: "MovieBox",
-      run: () => moviebox.getStreams({ type, title: info.title, year: info.year, season: se, episode: ep })
-    });
-    taskDefs.push({
-      name: "NetNaijaBox",
-      run: () => matchSource("nnb", type, effectiveMeta, se, ep)
-    });
-    taskDefs.push({
-      name: "Play4u",
-      run: () => matchSource("p4u", type, effectiveMeta, se, ep)
-    });
-    taskDefs.push({
-      name: "Sflix",
-      run: () => matchSource("sflix", type, effectiveMeta, se, ep)
-    });
-
-    // EVERY site server runs as its own independent top-level task!
-    // One slow/blocked site can NEVER block fast servers from pushing streams.
-    const siteTasks = moviefoxServers.getAllTasks({
-      type,
-      imdbId: info.imdbId,
-      tmdbId: info.tmdbId,
-      title: info.title,
-      year: info.year,
-      season: se,
-      episode: ep
-    });
-    taskDefs.push(...siteTasks);
+  if (src === "sflix") {
+    const detailPath = parts[3] || "";
+    if (parts.length >= 6) {
+      se = Number(parts[4]) || 1;
+      ep = Number(parts[5]) || 1;
+    }
+    const baseId = parts.slice(0, 4).join(":");
+    const meta = await within(getSourceMeta(type, baseId), 3500, null);
+    if (meta) {
+      title = meta.name || "";
+      year = String(meta.year || meta.releaseInfo || "").slice(0, 4);
+      if (type === "movie" && parts.length <= 4 && meta._movieStreamId) target = meta._movieStreamId;
+    }
+    if (!title && detailPath) {
+      const guess = slugToTitleAndYear(detailPath);
+      title = guess.title;
+      year = year || guess.year;
+    }
+  } else if (src === "nnb") {
+    if (parts.length >= 5) {
+      se = Number(parts[3]) || 1;
+      ep = Number(parts[4]) || 1;
+    }
+    const baseId = parts.slice(0, 3).join(":");
+    const meta = await within(getSourceMeta(type, baseId), 3500, null);
+    if (meta) {
+      title = meta.name || "";
+      year = String(meta.year || meta.releaseInfo || "").slice(0, 4);
+      if (type === "movie" && parts.length <= 3 && meta._movieStreamId) target = meta._movieStreamId;
+    }
+  } else if (src === "p4u") {
+    const embedded = play4u.decodePlay4uStreamInfo(id);
+    if (embedded) {
+      title = embedded.title;
+      year = embedded.year;
+      se = embedded.se;
+      ep = embedded.ep;
+    } else if (parts.length >= 3 && parts[1] !== "ep") {
+      const meta = await within(getSourceMeta(type, id), 3500, null);
+      if (meta) {
+        title = meta.name || "";
+        year = String(meta.year || meta.releaseInfo || "").slice(0, 4);
+        if (type === "movie" && meta._movieStreamId) target = meta._movieStreamId;
+      }
+    }
   }
 
-  if (id && process.env.PENGU_MANIFEST_URL) {
-    taskDefs.push({
-      name: "PenguPlay",
-      run: () => penguplay.getStreams(type, id)
-    });
+  let tmdbId = "";
+  let imdbId = "";
+  if (title) {
+    tmdbId = await cached("find-tmdb-t:" + type + ":" + title + ":" + year, () => moviefoxCategories.findTmdbId({ title, year, type }), 300000) || "";
+    if (tmdbId) {
+      const tmdbInfo = await cached("resolve-tmdb:" + type + ":" + tmdbId, () => moviefoxCategories.resolveId(type, tmdbId), 300000);
+      if (tmdbInfo) {
+        imdbId = tmdbInfo.imdbId || "";
+        altTitles = Array.isArray(tmdbInfo.altTitles) ? tmdbInfo.altTitles : [];
+        if (tmdbInfo.title && tmdbInfo.title.toLowerCase() !== title.toLowerCase() && !altTitles.includes(tmdbInfo.title)) {
+          altTitles.unshift(tmdbInfo.title);
+        }
+        if (!year && tmdbInfo.year) year = String(tmdbInfo.year).slice(0, 4);
+      }
+    }
+  }
+
+  return { target, info: { title, year, imdbId, tmdbId, altTitles }, se, ep };
+}
+
+async function runAllProviders({ type, id, info, se = 1, ep = 1, deadlineMs = STREAM_DEADLINE_MS, trackReport = false, skipSources = new Set(), extraTasks = [] }) {
+  const effectiveMeta = { name: info.title, altTitles: info.altTitles || [], year: info.year, releaseInfo: info.year };
+  const taskDefs = [...extraTasks];
+
+  if (info.title) {
+    taskDefs.push({ name: "MovieBox", tier: 1, run: () => moviebox.getStreams({ type, title: info.title, altTitles: info.altTitles, year: info.year, season: se, episode: ep }) });
+    if (!skipSources.has("nnb")) {
+      taskDefs.push({ name: "NetNaijaBox", tier: 1, run: () => matchSource("nnb", "NetNaijaBox", type, effectiveMeta, se, ep) });
+    }
+    if (!skipSources.has("p4u")) {
+      taskDefs.push({ name: "Play4u", tier: 1, run: () => matchSource("p4u", "Play4u", type, effectiveMeta, se, ep) });
+    }
+    if (!skipSources.has("sflix")) {
+      taskDefs.push({ name: "Sflix", tier: 1, run: () => sflix.searchAndResolve({ type, title: info.title, altTitles: info.altTitles, year: info.year, season: se, episode: ep }) });
+    }
+  }
+
+  const allMovieFoxTasks = moviefoxServers.getAllTasks({
+    type,
+    imdbId: info.imdbId,
+    tmdbId: info.tmdbId,
+    title: info.title,
+    altTitles: info.altTitles || [],
+    year: info.year,
+    season: se,
+    episode: ep
+  });
+  taskDefs.push(...allMovieFoxTasks);
+
+  if (id && process.env.PENGU_MANIFEST_URL && /^(?:tt|tmdb:)/.test(id)) {
+    taskDefs.push({ name: "PenguPlay", tier: 1, run: () => penguplay.getStreams(type, id) });
   }
 
   const found = [];
@@ -305,14 +390,17 @@ async function runAllProviders({ type, id, info, se = 1, ep = 1, deadlineMs = ST
   await within(
     Promise.all(
       taskDefs.map(async (t) => {
+        // Stagger Tier 2/3 slightly so fast Tier 1 APIs finish cleanly without socket congestion on Vercel
+        const delayMs = t.tier === 3 ? 240 : t.tier === 2 ? 110 : 0;
+        if (delayMs > 0) await sleep(delayMs);
         const started = Date.now();
         try {
           const rows = await t.run();
           const count = Array.isArray(rows) ? rows.length : 0;
           if (count) found.push(...rows);
-          if (trackReport) report.push({ server: t.name, status: count ? "ok" : "empty", count, ms: Date.now() - started });
+          if (trackReport) report.push({ server: t.name, tier: t.tier || 1, status: count ? "ok" : "empty", count, ms: Date.now() - started });
         } catch (err) {
-          if (trackReport) report.push({ server: t.name, status: "error", count: 0, ms: Date.now() - started, error: err?.message || "failed" });
+          if (trackReport) report.push({ server: t.name, tier: t.tier || 1, status: "error", count: 0, ms: Date.now() - started, error: err?.message || "failed" });
         }
       })
     ),
@@ -324,7 +412,7 @@ async function runAllProviders({ type, id, info, se = 1, ep = 1, deadlineMs = ST
 }
 
 async function collect(type, rawId) {
-  const id = decodeURIComponent(String(rawId || ""));
+  const id = safeDecode(rawId);
   const parsed = parseStreamId(id);
   if (parsed && ["movie", "series"].includes(type)) {
     const info = await resolveMetadata(type, parsed);
@@ -341,30 +429,48 @@ async function collect(type, rawId) {
     return found;
   }
 
+  // Handle sflix: / nnb: / p4u: category items AND cross-match ALL Provider.kt servers by title & TMDB ID!
   const src = id.split(":")[0];
   if (!Object.hasOwn(sources, src)) return [];
 
-  let target = id;
-  if (type === "movie" && (src === "p4u" || src === "sflix" || src === "nnb") && id.split(":").length <= 4) {
-    const m = await getSourceMeta(type, id);
-    target = m?._movieStreamId || id;
+  const ctx = await resolveSourceItemContext(src, type, id);
+  const nativeTask = {
+    name: src === "sflix" ? "Sflix (Native)" : src === "nnb" ? "NetNaijaBox (Native)" : "Play4u (Native)",
+    tier: 1,
+    run: () =>
+      (src === "sflix"
+        ? sflix.resolveFromSflixId(ctx.target, { matchedTitle: ctx.info.title, matchScore: 100 })
+        : sources[src][2](ctx.target)
+      ).then((rows) =>
+        (rows || []).map((r) => ({
+          ...r,
+          matchedTitle: r.matchedTitle || ctx.info.title || undefined,
+          matchScore: r.matchScore || (ctx.info.title ? 100 : undefined)
+        }))
+      )
+  };
+
+  if (!ctx.info.title && !ctx.info.tmdbId) {
+    return nativeTask.run().catch(() => []);
   }
-  return target ? sources[src][2](target) : [];
+
+  const { found } = await runAllProviders({
+    type,
+    id: ctx.info.tmdbId ? `tmdb:${type === "series" ? "series" : "movie"}:${ctx.info.tmdbId}${type === "series" ? `:${ctx.se}:${ctx.ep}` : ""}` : "",
+    info: ctx.info,
+    se: ctx.se,
+    ep: ctx.ep,
+    deadlineMs: STREAM_DEADLINE_MS,
+    trackReport: false,
+    skipSources: new Set([src]),
+    extraTasks: [nativeTask]
+  });
+  return found;
 }
 
-function qualityScore(q = "") {
-  const s = String(q).toLowerCase();
-  if (s.includes("2160") || s.includes("4k")) return 400;
-  if (s.includes("1440")) return 300;
-  if (s.includes("1080")) return 200;
-  if (s.includes("720")) return 100;
-  if (s.includes("hd") || s.includes("auto")) return 80;
-  return 50;
-}
-
-function formatStreams(raw) {
+function formatStreams(raw, type, id) {
   const seen = new Set();
-  const streams = [];
+  const ranked = [];
 
   for (const item of raw || []) {
     if (item?.stremioStream) {
@@ -372,32 +478,36 @@ function formatStreams(raw) {
       const key = stream.url || stream.infoHash;
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      streams.push({ _score: qualityScore(stream.name || stream.title), stream });
+      ranked.push({ score: qualityScore(stream.name || stream.title), stream });
       continue;
     }
 
-    if (!/^https?:\/\//i.test(item?.url || "") || seen.has(item.url)) continue;
-    seen.add(item.url);
+    const url = String(item?.url || "").trim();
+    if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
+    seen.add(url);
 
     const headers = item.headers || {};
     const quality = item.quality || "HD";
+    const matchTag = item.matchedTitle ? `\n🎯 ${item.matchedTitle}${item.matchScore ? ` (${item.matchScore}%)` : ""}` : "";
     const streamObj = {
       name: `${item.server || item.provider || "MovieFox"}\n${quality}`,
-      title: item.info || item.provider || "MovieFox",
-      url: item.url
+      title: `${item.info || item.provider || "MovieFox"}${matchTag}`,
+      url,
+      behaviorHints: {
+        ...(type === "series" ? { bingeGroup: `moviefox-${item.provider || "srv"}-${String(id).split(":")[0]}` } : {}),
+        ...(Object.keys(headers).length ? { notWebReady: true, proxyHeaders: { request: headers } } : {})
+      }
     };
-    if (Object.keys(headers).length) {
-      streamObj.behaviorHints = { notWebReady: true, proxyHeaders: { request: headers } };
-    }
-    streams.push({ _score: qualityScore(quality), stream: streamObj });
+    const mBonus = Math.min(40, Math.round((Number(item.matchScore) || 60) * 0.35));
+    ranked.push({ score: qualityScore(quality) + mBonus, stream: streamObj });
   }
 
-  streams.sort((a, b) => b._score - a._score);
-  return streams.map((x) => x.stream);
+  ranked.sort((a, b) => b.score - a.score);
+  return ranked.map((x) => x.stream);
 }
 
 builder.defineStreamHandler(async ({ type, id }) => {
-  const decodedId = decodeURIComponent(String(id || ""));
+  const decodedId = safeDecode(id);
   if (!manifest.types.includes(type)) return { streams: [] };
   if (type === "tv" && decodedId.startsWith("fox-live:")) {
     const stream = moviefoxCategories.liveStream(decodedId);
@@ -405,7 +515,7 @@ builder.defineStreamHandler(async ({ type, id }) => {
   }
 
   const raw = await cached("streams:" + type + ":" + decodedId, () => within(collect(type, decodedId), HANDLER_DEADLINE_MS, []), 60000);
-  const streams = formatStreams(raw);
+  const streams = formatStreams(raw, type, decodedId);
   return { streams, cacheMaxAge: streams.length ? 60 : 10 };
 });
 
@@ -428,19 +538,27 @@ app.get("/", (req, res) => {
     `${manifest.name} v${manifest.version} is running.\n` +
     `Add in Nuvio / Stremio: ${base}/manifest.json\n` +
     `Health: ${base}/health\n` +
-    `Servers: ${base}/servers\n` +
-    `Live Debug: ${base}/debug?title=Pushpa&type=movie`
+    `Servers Map: ${base}/servers\n` +
+    `Live Debug: ${base}/debug?title=Pushpa&year=2021&type=movie`
   );
 });
 
 app.get("/health", (req, res) => {
+  const srv = moviefoxServers.listConfiguredServers();
   res.json({
     ok: true,
     name: manifest.name,
     version: manifest.version,
     catalogs: catalogs.length,
-    tmdbConfigured: Boolean(process.env.TMDB_API_TOKEN || process.env.TMDB_READ_ACCESS_TOKEN || process.env.TMDB_API_KEY),
-    penguConfigured: Boolean(process.env.PENGU_MANIFEST_URL)
+    deadlineMs: STREAM_DEADLINE_MS,
+    tmdbConfigured: moviefoxCategories.hasTmdbKey(),
+    penguConfigured: Boolean(process.env.PENGU_MANIFEST_URL),
+    serverCounts: {
+      directApis: srv.directApis.length,
+      dedicatedSites: srv.dedicatedSites.length,
+      justplayUniqueSites: srv.justplayUniqueSites.length,
+      extraWrappers: srv.extraWrappers.length
+    }
   });
 });
 
@@ -450,23 +568,52 @@ app.get("/servers", (req, res) => {
 
 app.get("/debug", async (req, res) => {
   const type = req.query.type === "series" ? "series" : "movie";
-  const rawId = String(req.query.id || "").trim();
+  const rawId = safeDecode(req.query.id || "");
   const titleParam = String(req.query.title || "").trim();
   const yearParam = String(req.query.year || "").trim();
   const se = Number(req.query.season || req.query.se) || 1;
   const ep = Number(req.query.episode || req.query.ep) || 1;
 
-  let info = { title: titleParam, year: yearParam, imdbId: "", tmdbId: "" };
+  let info = { title: titleParam, year: yearParam, imdbId: "", tmdbId: "", altTitles: [] };
   let parsed = null;
+  let extraTasks = [];
+  let skipSources = new Set();
+  let effSe = se;
+  let effEp = ep;
+
   if (rawId) {
     parsed = parseStreamId(rawId);
     if (parsed) {
       info = await resolveMetadata(type, parsed);
+      effSe = parsed.se;
+      effEp = parsed.ep;
+    } else {
+      const src = rawId.split(":")[0];
+      if (Object.hasOwn(sources, src)) {
+        const ctx = await resolveSourceItemContext(src, type, rawId);
+        info = ctx.info;
+        effSe = ctx.se;
+        effEp = ctx.ep;
+        skipSources.add(src);
+        extraTasks.push({
+          name: `${src} (Native)`,
+          tier: 1,
+          run: () => (src === "sflix" ? sflix.resolveFromSflixId(ctx.target, { matchedTitle: info.title, matchScore: 100 }) : sources[src][2](ctx.target))
+        });
+      }
+    }
+  } else if (titleParam) {
+    info.tmdbId = await moviefoxCategories.findTmdbId({ title: titleParam, year: yearParam, type });
+    if (info.tmdbId) {
+      const tmdbInfo = await moviefoxCategories.resolveId(type, info.tmdbId);
+      if (tmdbInfo?.altTitles) info.altTitles = tmdbInfo.altTitles;
+      if (tmdbInfo?.imdbId) info.imdbId = tmdbInfo.imdbId;
     }
   }
+
   if (!info.title && !rawId) {
     return res.json({
-      usage: "/debug?title=Inception&year=2010&type=movie OR /debug?id=tt1375666&type=movie OR /debug?id=tmdb:27205&type=movie"
+      usage: "/debug?title=Pushpa&year=2021&type=movie OR /debug?id=tmdb:690957&type=movie OR /debug?id=sflix:movie:ID:SLUG&type=movie"
     });
   }
 
@@ -475,23 +622,25 @@ app.get("/debug", async (req, res) => {
     type,
     id: rawId,
     info,
-    se: parsed?.se || se,
-    ep: parsed?.ep || ep,
+    se: effSe,
+    ep: effEp,
     deadlineMs: STREAM_DEADLINE_MS,
-    trackReport: true
+    trackReport: true,
+    skipSources,
+    extraTasks
   });
 
-  const streams = formatStreams(found);
+  const streams = formatStreams(found, type, rawId || info.tmdbId);
   report.sort((a, b) => b.count - a.count || a.ms - b.ms);
   res.json({
     ok: true,
+    version: manifest.version,
     elapsedMs: Date.now() - started,
-    tmdbConfigured: Boolean(process.env.TMDB_API_TOKEN || process.env.TMDB_READ_ACCESS_TOKEN || process.env.TMDB_API_KEY),
     resolved: info,
     totalStreams: streams.length,
     workingServers: report.filter((r) => r.count > 0),
-    otherServersCount: report.filter((r) => r.count === 0).length,
-    sampleStreams: streams.slice(0, 10)
+    emptyOrSlowServers: report.filter((r) => r.count === 0),
+    sampleStreams: streams.slice(0, 15)
   });
 });
 
@@ -499,4 +648,3 @@ app.use(getRouter(builder.getInterface()));
 app.use((e, req, res, next) => res.status(400).json({ error: "Invalid request" }));
 
 module.exports = app;
-
