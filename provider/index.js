@@ -1,11 +1,22 @@
 const { CATALOG_ROWS } = require('../manifest.js');
 const vegamovies = require('./vegamovies');
-const hdhub4u = require('./hdhub4u');
 const tmdbCatalog = require('./tmdbCatalog');
 
-// Sirf aapke active stream servers (MovieFox servers add nahi kiye hain):
+// Active Extra Stream Servers (sab parallel chalenge)
+const hdhub4u = require('./hdhub4u');
+const play4u = require('./play4u');
+const sflix = require('./sflix');
+const kmmovies = require('./kmmovies');
+const india4movies = require('./india4movies');
+const prmovies = require('./prmovies');
+
 const EXTRA_PROVIDERS = [
   hdhub4u,
+  play4u,
+  sflix,
+  kmmovies,
+  india4movies,
+  prmovies,
 ];
 
 function withTimeout(promise, ms, fallback) {
@@ -132,18 +143,18 @@ async function getStreams(type, id) {
       : null;
 
     vegaPromise = vegaImdbId
-      ? withTimeout(vegamovies.getStreams(type, vegaImdbId), 22000, { streams: [] })
+      ? withTimeout(vegamovies.getStreams(type, vegaImdbId), 18000, { streams: [] })
       : Promise.resolve({ streams: [] });
 
     extraPromise = Promise.all(
-      EXTRA_PROVIDERS.map((p) => withTimeout(p.getStreamsForTitle(ctx), 22000, []))
+      EXTRA_PROVIDERS.map((p) => withTimeout(p.getStreamsForTitle(ctx), 18000, []))
     ).then((r) => r.flat());
   } else {
-    vegaPromise = withTimeout(vegamovies.getStreams(type, id), 22000, { streams: [] });
+    vegaPromise = withTimeout(vegamovies.getStreams(type, id), 18000, { streams: [] });
     extraPromise = resolveContext(type, id).then(async (ctx) => {
       if (!ctx) return [];
       const results = await Promise.all(
-        EXTRA_PROVIDERS.map((p) => withTimeout(p.getStreamsForTitle(ctx), 22000, []))
+        EXTRA_PROVIDERS.map((p) => withTimeout(p.getStreamsForTitle(ctx), 18000, []))
       );
       return results.flat();
     });
