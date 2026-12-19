@@ -1,7 +1,6 @@
 const { manifest } = require('../manifest.js');
 const { getCatalog, getMeta, getStreams, debugStreams } = require('../provider');
 
-
 function sendJson(res, status, data, cacheSeconds = 300, isHead = false) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -118,7 +117,9 @@ module.exports = async function handler(req, res) {
       }
       if (
         extra.skip !== undefined &&
-        (!/^\d+$/.test(extra.skip) || !Number.isSafeInteger(Number(extra.skip)) || Number(extra.skip) > 10000)
+        (!/^\d+$/.test(extra.skip) ||
+          !Number.isSafeInteger(Number(extra.skip)) ||
+          Number(extra.skip) > 10000)
       ) {
         return sendJson(res, 400, { error: 'skip must be an integer between 0 and 10000' }, 0, isHead);
       }
@@ -142,6 +143,18 @@ module.exports = async function handler(req, res) {
       const id = safeDecode(streamMatch[2]);
       const result = await getStreams(type, id);
       return sendJson(res, 200, result, 180, isHead);
+    }
+
+    // 5. Debug: /debug/:type/:id.json
+    const debugMatch = /^\/debug\/([^/]+)\/(.+)\.json$/.exec(pathname);
+    if (debugMatch) {
+      if (typeof debugStreams !== 'function') {
+        return sendJson(res, 500, { error: 'debugStreams is not exported from provider/index.js' }, 0, isHead);
+      }
+      const type = safeDecode(debugMatch[1]);
+      const id = safeDecode(debugMatch[2]);
+      const result = await debugStreams(type, id);
+      return sendJson(res, 200, result, 0, isHead);
     }
 
     return sendJson(res, 404, { error: 'Not Found', path: pathname, rawUrl: req.url }, 0, isHead);
