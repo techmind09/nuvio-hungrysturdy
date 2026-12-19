@@ -1,58 +1,51 @@
 const CATALOG_ROWS = [
-  // 1. Top Highlights (Home sabse upar premium lagega)
-  { id: 'trending_now', source: 'tmdb', tmdbKey: 'trending_movies', name: 'Trending Now', type: 'movie' },
-  { id: 'cinema_spotlight', source: 'tmdb', tmdbKey: 'cinema_spotlight', name: 'In Theatres • Spotlight', type: 'movie' },
-  { id: 'latest_movies', source: 'vega', siteId: 'v', path: '', name: 'Latest Releases', type: 'movie', searchable: true },
-  { id: 'upcoming_soon', source: 'tmdb', tmdbKey: 'upcoming_soon', name: 'Upcoming Soon', type: 'movie' },
+  // 1. Top Highlights
+  { id: 'hs_trending', source: 'tmdb', tmdbKey: 'trending_movies', name: 'Trending Now', type: 'movie' },
+  { id: 'hs_latest', source: 'vega', siteId: 'v', path: '', name: 'Latest Releases', type: 'movie', searchable: true },
+  { id: 'hs_bollywood', source: 'tmdb', tmdbKey: 'bollywood_hits', name: 'Bollywood', type: 'movie' },
+  { id: 'hs_south', source: 'tmdb', tmdbKey: 'south_cinema', name: 'South Indian', type: 'movie' },
+  { id: 'hs_hollywood', source: 'tmdb', tmdbKey: 'hollywood_picks', name: 'Hollywood', type: 'movie' },
+  { id: 'hs_hindi_dubbed', source: 'vega', siteId: 'r', path: 'hindi-dubbed-movies', name: 'Hindi Dubbed', type: 'movie' },
+  { id: 'hs_dual_mv', source: 'vega', siteId: 'v', path: 'dual-audio-movies', name: 'Dual Audio', type: 'movie' },
+  { id: 'hs_upcoming', source: 'tmdb', tmdbKey: 'upcoming_soon', name: 'Upcoming', type: 'movie' },
 
-  // 2. Indian & Hollywood Movies
-  { id: 'bollywood_hits', source: 'tmdb', tmdbKey: 'bollywood_hits', name: 'Bollywood Hits', type: 'movie' },
-  { id: 'south_cinema', source: 'tmdb', tmdbKey: 'south_cinema', name: 'South Indian Cinema', type: 'movie' },
-  { id: 'hollywood_picks', source: 'tmdb', tmdbKey: 'hollywood_picks', name: 'Hollywood Picks', type: 'movie' },
-  { id: 'hindi_dubbed', source: 'vega', siteId: 'r', path: 'hindi-dubbed-movies', name: 'Hindi Dubbed', type: 'movie' },
-  { id: 'dual_audio_movies', source: 'vega', siteId: 'v', path: 'dual-audio-movies', name: 'Dual Audio Movies', type: 'movie' },
+  // 2. Web Series & OTT (Pure Scripted Shows Only)
+  { id: 'hs_trending_tv', source: 'tmdb', tmdbKey: 'trending_tv', name: 'Trending', type: 'series' },
+  { id: 'hs_dual_tv', source: 'vega', siteId: 'v', path: 'dual-audio-series', name: 'Dual Audio', type: 'series', searchable: true },
+  { id: 'hs_indian_ott', source: 'tmdb', tmdbKey: 'indian_ott', name: 'Indian OTT', type: 'series' },
+  { id: 'hs_netflix', source: 'tmdb', tmdbKey: 'ott_netflix', name: 'Netflix', type: 'series' },
+  { id: 'hs_prime', source: 'tmdb', tmdbKey: 'ott_prime', name: 'Prime Video', type: 'series' },
+  { id: 'hs_jiohotstar', source: 'tmdb', tmdbKey: 'ott_hotstar', name: 'JioHotstar', type: 'series' },
+  { id: 'hs_appletv', source: 'tmdb', tmdbKey: 'ott_appletv', name: 'Apple TV+', type: 'series' },
+  { id: 'hs_zee5_sony', source: 'tmdb', tmdbKey: 'ott_zee5_sony', name: 'ZEE5 & SonyLIV', type: 'series' },
 
-  // 3. Web Series & OTT Platforms
-  { id: 'top_web_series', source: 'tmdb', tmdbKey: 'top_series', name: 'Top Web Series', type: 'series' },
-  { id: 'web_series', source: 'vega', siteId: 'v', path: 'dual-audio-series', name: 'Dual Audio Series', type: 'series', searchable: true },
-  { id: 'ott_netflix', source: 'tmdb', tmdbKey: 'ott_netflix', name: 'Netflix', type: 'series' },
-  { id: 'ott_prime', source: 'tmdb', tmdbKey: 'ott_prime', name: 'Prime Video', type: 'series' },
-  { id: 'ott_hotstar', source: 'tmdb', tmdbKey: 'ott_hotstar', name: 'JioHotstar & Star', type: 'series' },
-  { id: 'ott_zee5', source: 'tmdb', tmdbKey: 'ott_zee5', name: 'ZEE5 & Zee TV', type: 'series' },
-  { id: 'ott_sonyliv', source: 'tmdb', tmdbKey: 'ott_sonyliv', name: 'SonyLIV & Sony SAB', type: 'series' },
-  { id: 'ott_appletv', source: 'vega', siteId: 'v', path: 'web-series/apple-tv', name: 'Apple TV+', type: 'series' },
-  { id: 'ott_indian_other', source: 'tmdb', tmdbKey: 'ott_indian_other', name: 'MX Player & Indian OTT', type: 'series' },
+  // 3. Modern Anime & Asian Dramas
+  { id: 'hs_anime', source: 'tmdb', tmdbKey: 'anime', name: 'Anime', type: 'series' },
+  { id: 'hs_kdrama', source: 'tmdb', tmdbKey: 'kdrama', name: 'K-Drama', type: 'series' },
+  { id: 'hs_cdrama', source: 'tmdb', tmdbKey: 'cdrama', name: 'C-Drama', type: 'series' },
 
-  // 4. Anime & Asian Dramas
-  { id: 'anime', source: 'tmdb', tmdbKey: 'anime', name: 'Anime', type: 'series' },
-  { id: 'kdrama', source: 'tmdb', tmdbKey: 'kdrama', name: 'K-Drama', type: 'series' },
-  { id: 'cdrama', source: 'tmdb', tmdbKey: 'cdrama', name: 'C-Drama', type: 'series' },
-  { id: 'asian_dramas', source: 'tmdb', tmdbKey: 'asian_dramas', name: 'Asian & Turkish Dramas', type: 'series' },
+  // 4. Modern Curated Collections (2019+, Zero Repeats from Trending)
+  { id: 'hs_action_scifi', source: 'tmdb', tmdbKey: 'action_scifi', name: 'Action & Sci-Fi', type: 'movie' },
+  { id: 'hs_thriller', source: 'tmdb', tmdbKey: 'thriller_mystery', name: 'Thrillers & Mystery', type: 'movie' },
+  { id: 'hs_horror', source: 'tmdb', tmdbKey: 'horror', name: 'Horror', type: 'movie' },
+  { id: 'hs_romance', source: 'tmdb', tmdbKey: 'romance', name: 'Romance', type: 'movie' },
 
-  // 5. MovieFox Special Collections
-  { id: 'col_superhero', source: 'tmdb', tmdbKey: 'genre_superhero', name: 'Superhero Blockbusters', type: 'movie' },
-  { id: 'col_action', source: 'tmdb', tmdbKey: 'genre_action', name: 'Action & Crime', type: 'movie' },
-  { id: 'col_scifi', source: 'tmdb', tmdbKey: 'genre_scifi', name: 'Sci-Fi & Fantasy', type: 'movie' },
-  { id: 'col_mindbending', source: 'tmdb', tmdbKey: 'genre_mindbending', name: 'Mind-Bending Thrillers', type: 'movie' },
-  { id: 'col_horror', source: 'tmdb', tmdbKey: 'genre_horror', name: 'Horror & Mystery', type: 'movie' },
-  { id: 'col_romance', source: 'tmdb', tmdbKey: 'genre_romance', name: 'Romance', type: 'movie' },
-
-  // 6. Regional Languages (Bottom section)
-  { id: 'lang_tamil', source: 'vega', siteId: 'r', path: 'tamil', name: 'Tamil Movies', type: 'movie' },
-  { id: 'lang_telugu', source: 'vega', siteId: 'r', path: 'telugu', name: 'Telugu Movies', type: 'movie' },
-  { id: 'lang_malayalam', source: 'vega', siteId: 'r', path: 'malayalam', name: 'Malayalam Movies', type: 'movie' },
-  { id: 'lang_kannada', source: 'vega', siteId: 'r', path: 'kannada', name: 'Kannada Movies', type: 'movie' },
-  { id: 'lang_punjabi', source: 'vega', siteId: 'r', path: 'punjabi', name: 'Punjabi Movies', type: 'movie' },
-  { id: 'lang_marathi', source: 'vega', siteId: 'r', path: 'marathi', name: 'Marathi Movies', type: 'movie' },
-  { id: 'lang_bengali', source: 'vega', siteId: 'r', path: 'bengali', name: 'Bengali Movies', type: 'movie' },
-  { id: 'lang_gujarati', source: 'vega', siteId: 'r', path: 'gujarati', name: 'Gujarati Movies', type: 'movie' },
+  // 5. Regional Languages
+  { id: 'hs_tamil', source: 'vega', siteId: 'r', path: 'tamil', name: 'Tamil', type: 'movie' },
+  { id: 'hs_telugu', source: 'vega', siteId: 'r', path: 'telugu', name: 'Telugu', type: 'movie' },
+  { id: 'hs_malayalam', source: 'vega', siteId: 'r', path: 'malayalam', name: 'Malayalam', type: 'movie' },
+  { id: 'hs_kannada', source: 'vega', siteId: 'r', path: 'kannada', name: 'Kannada', type: 'movie' },
+  { id: 'hs_punjabi', source: 'vega', siteId: 'r', path: 'punjabi', name: 'Punjabi', type: 'movie' },
+  { id: 'hs_marathi', source: 'vega', siteId: 'r', path: 'marathi', name: 'Marathi', type: 'movie' },
+  { id: 'hs_bengali', source: 'vega', siteId: 'r', path: 'bengali', name: 'Bengali', type: 'movie' },
+  { id: 'hs_gujarati', source: 'vega', siteId: 'r', path: 'gujarati', name: 'Gujarati', type: 'movie' },
 ];
 
 const manifest = {
   id: 'com.hungrysturdy.hungrysturdy-vegamovies',
-  version: '1.0.4',
+  version: '1.0.5',
   name: 'HungrySturdy',
-  description: 'Trending, Spotlight, Bollywood, South, Hollywood, OTT, Anime, K-Drama & Regional Languages for Nuvio/Stremio.',
+  description: 'Trending, Bollywood, South, Hollywood, Pure OTT Originals, Modern Anime, K-Drama & Regional Languages for Nuvio/Stremio.',
   logo: 'https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg',
   types: ['movie', 'series'],
   resources: [
