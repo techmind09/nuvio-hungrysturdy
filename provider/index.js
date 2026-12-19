@@ -185,15 +185,17 @@ async function getStreams(type, id) {
 }
 
 // Har server ka live status check karne ke liye (/debug/:type/:id.json)
+
 async function debugStreams(type, id) {
   const ctx = await withTimeout(resolveContext(type, id), 8000, null);
 
   async function probe(name, loadError, fn) {
     if (loadError) return { name, status: 'load_error', count: 0, ms: 0, error: loadError };
     const t0 = Date.now();
+    const trace = {};
     try {
       const res = await Promise.race([
-        fn().then((list) => ({ status: 'ok', list })),
+        fn(trace).then((list) => ({ status: 'ok', list })),
         new Promise((resolve) => setTimeout(() => resolve({ status: 'timeout', list: [] }), 18000)),
       ]);
       const list = Array.isArray(res.list) ? res.list : [];
@@ -203,9 +205,10 @@ async function debugStreams(type, id) {
         count: list.length,
         ms: Date.now() - t0,
         sample: list[0] ? list[0].title : null,
+        trace: Object.keys(trace).length ? trace : undefined,
       };
     } catch (err) {
-      return { name, status: 'error', count: 0, ms: Date.now() - t0, error: err.message };
+      return { name, status: 'error', count: 0, ms: Date.now() - t0, error: err.message, trace };
     }
   }
 
@@ -222,8 +225,8 @@ async function debugStreams(type, id) {
       return (r && r.streams) || [];
     }),
     ...EXTRA_PROVIDERS.map((entry) =>
-      probe(entry.name, entry.loadError, () =>
-        ctx && entry.mod ? entry.mod.getStreamsForTitle(ctx) : Promise.resolve([])
+      probe(entry.name, entry.loadError, (trace) =>
+        ctx && entry.mod ? entry.mod.getStreamsForTitle(ctx, trace) : Promise.resolve([])
       )
     ),
   ];
@@ -231,11 +234,3 @@ async function debugStreams(type, id) {
   const report = await Promise.all(jobs);
   return { query: { type, id }, context: ctx, servers: report };
 }
-
-module.exports = {
-  getCatalog,
-  getMeta,
-  getStreams,
-  debugStreams,
-};
-
