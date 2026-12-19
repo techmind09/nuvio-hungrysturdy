@@ -1,6 +1,6 @@
 const { manifest } = require('../manifest.js');
 const provider = require('../provider/index.js');
-const { getCatalog, getMeta, getStreams, debugStreams } = provider;
+const { getCatalog, getMeta, getStreams, debugStreams, getStatus } = provider;
 
 function sendJson(res, status, data, cacheSeconds = 300, isHead = false) {
   res.statusCode = status;
@@ -73,7 +73,7 @@ module.exports = async function handler(req, res) {
       pathname = pathname.slice('/manifest.json'.length);
     }
 
-    // Health check (/health)
+    // Health check (/health) — loaded modules ka exact status dikhayega
     if (pathname === '/health') {
       const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:7000';
       const proto = req.headers['x-forwarded-proto'] || (req.socket?.encrypted ? 'https' : 'http');
@@ -86,13 +86,14 @@ module.exports = async function handler(req, res) {
           version: manifest.version,
           catalogs: manifest.catalogs.length,
           manifestUrl: `${proto}://${host}/manifest.json`,
+          modules: typeof getStatus === 'function' ? getStatus() : null,
         },
-        60,
+        0,
         isHead
       );
     }
 
-    // 1. Manifest (/, /manifest, /manifest.json, /api/index sab par)
+    // 1. Manifest
     if (
       pathname === '/' ||
       pathname === '' ||
@@ -172,7 +173,7 @@ module.exports = async function handler(req, res) {
     if (err instanceof URIError) {
       return sendJson(res, 400, { error: 'Invalid URL encoding' }, 0, isHead);
     }
-    console.error('[VegaMovies Addon Error]', err);
+    console.error('[HungrySturdy Addon Error]', err);
     return sendJson(res, 500, { error: 'Internal Server Error', message: err.message }, 0, isHead);
   }
 };
