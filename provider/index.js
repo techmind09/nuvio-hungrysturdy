@@ -2,21 +2,26 @@ const { CATALOG_ROWS } = require('../manifest.js');
 const vegamovies = require('./vegamovies');
 const tmdbCatalog = require('./tmdbCatalog');
 
-// Active Extra Stream Servers (sab parallel chalenge)
-const hdhub4u = require('./hdhub4u');
-const play4u = require('./play4u');
-const sflix = require('./sflix');
-const kmmovies = require('./kmmovies');
-const india4movies = require('./india4movies');
-const prmovies = require('./prmovies');
+function tryLoad(displayName, loader) {
+  try {
+    const mod = loader();
+    if (mod && typeof mod.getStreamsForTitle === 'function') {
+      return { name: mod.name || displayName, mod, loadError: null };
+    }
+    return { name: displayName, mod: null, loadError: 'Missing getStreamsForTitle export' };
+  } catch (err) {
+    return { name: displayName, mod: null, loadError: err.message };
+  }
+}
 
+// Static require strings (Vercel bundler ke liye zaroori)
 const EXTRA_PROVIDERS = [
-  hdhub4u,
-  play4u,
-  sflix,
-  kmmovies,
-  india4movies,
-  prmovies,
+  tryLoad('HDHub4u', () => require('./hdhub4u')),
+  tryLoad('Play4u', () => require('./play4u')),
+  tryLoad('Sflix', () => require('./sflix')),
+  tryLoad('KMMovies', () => require('./kmmovies')),
+  tryLoad('India4Movies', () => require('./india4movies')),
+  tryLoad('Prmovies', () => require('./prmovies')),
 ];
 
 function withTimeout(promise, ms, fallback) {
@@ -128,6 +133,11 @@ async function getMeta(type, id) {
   return vegamovies.getMeta(type, id);
 }
 
+async function runExtraProvider(entry, ctx) {
+  if (!entry.mod) return [];
+  return withTimeout(entry.mod.getStreamsForTitle(ctx), 18000, []);
+}
+
 async function getStreams(type, id) {
   let vegaPromise;
   let extraPromise;
@@ -146,26 +156,21 @@ async function getStreams(type, id) {
       ? withTimeout(vegamovies.getStreams(type, vegaImdbId), 18000, { streams: [] })
       : Promise.resolve({ streams: [] });
 
-    extraPromise = Promise.all(
-      EXTRA_PROVIDERS.map((p) => withTimeout(p.getStreamsForTitle(ctx), 18000, []))
-    ).then((r) => r.flat());
+    extraPromise = Promise.all(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx))).then((r) =>
+      r.flat()
+    );
   } else {
     vegaPromise = withTimeout(vegamovies.getStreams(type, id), 18000, { streams: [] });
     extraPromise = resolveContext(type, id).then(async (ctx) => {
       if (!ctx) return [];
-      const results = await Promise.all(
-        EXTRA_PROVIDERS.map((p) => withTimeout(p.getStreamsForTitle(ctx), 18000, []))
-      );
+      const results = await Promise.all(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx)));
       return results.flat();
     });
   }
 
   const [vegaRes, extraStreams] = await Promise.all([vegaPromise, extraPromise]);
 
-  const combined = [
-    ...((vegaRes && vegaRes.streams) || []),
-    ...(extraStreams || []),
-  ];
+  const combined = [...((vegaRes && vegaRes.streams) || []), ...(extraStreams || [])];
 
   const seen = new Set();
   const dedup = [];
@@ -179,9 +184,58 @@ async function getStreams(type, id) {
   return { streams: dedup };
 }
 
+// Har server ka live status check karne ke liye (/debug/:type/:id.json)
+async function debugStreams(type, id) {
+  const ctx = await withTimeout(resolveContext(type, id), 8000, null);
+
+  async function probe(name, loadError, fn) {
+    if (loadError) return { name, status: 'load_error', count: 0, ms: 0, error: loadError };
+    const t0 = Date.now();
+    try {
+      const res = await Promise.race([
+        fn().then((list) => ({ status: 'ok', list })),
+        new Promise((resolve) => setTimeout(() => resolve({ status: 'timeout', list: [] }), 18000)),
+      ]);
+      const list = Array.isArray(res.list) ? res.list : [];
+      return {
+        name,
+        status: res.status,
+        count: list.length,
+        ms: Date.now() - t0,
+        sample: list[0] ? list[0].title : null,
+      };
+    } catch (err) {
+      return { name, status: 'error', count: 0, ms: Date.now() - t0, error: err.message };
+    }
+  }
+
+  const vegaTargetId =
+    id.startsWith('tmdb:') && ctx && ctx.imdbId
+      ? ctx.season && ctx.episode
+        ? `${ctx.imdbId}:${ctx.season}:${ctx.episode}`
+        : ctx.imdbId
+      : id;
+
+  const jobs = [
+    probe('VegaMovies', null, async () => {
+      const r = await vegamovies.getStreams(type, vegaTargetId);
+      return (r && r.streams) || [];
+    }),
+    ...EXTRA_PROVIDERS.map((entry) =>
+      probe(entry.name, entry.loadError, () =>
+        ctx && entry.mod ? entry.mod.getStreamsForTitle(ctx) : Promise.resolve([])
+      )
+    ),
+  ];
+
+  const report = await Promise.all(jobs);
+  return { query: { type, id }, context: ctx, servers: report };
+}
+
 module.exports = {
   getCatalog,
   getMeta,
   getStreams,
+  debugStreams,
 };
 
