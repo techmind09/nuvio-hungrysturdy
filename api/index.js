@@ -1,5 +1,5 @@
 const { manifest } = require('../manifest.js');
-const { getCatalog, getMeta, getStreams } = require('../provider/vegamovies');
+const { getCatalog, getMeta, getStreams } = require('../provider');
 
 function sendJson(res, status, data, cacheSeconds = 300, isHead = false) {
   res.statusCode = status;
