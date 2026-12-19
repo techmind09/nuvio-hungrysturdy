@@ -3,8 +3,8 @@ const { getSearchVariants, scoreCandidate } = require('./matcher');
 
 const FIREBASE_URL = 'https://cloudstreampluginhelper-default-rtdb.firebaseio.com/.json';
 const MIRROR_DOMAINS = [
-  'https://prmovies.style',
   'https://prmovies.press',
+  'https://prmovies.style',
   'https://prmovies.mba',
   'https://prmovies.com.cv',
   'https://prmovies.kids',
@@ -18,7 +18,7 @@ const UA =
 let activeDomain = MIRROR_DOMAINS[0];
 let fbCheckedAt = 0;
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 8500) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -55,35 +55,49 @@ function browserHeaders(referer = null) {
   return h;
 }
 
-function isCfPage(status, body) {
+function isCfOrInvalid(status, body, requirePrmoviesHtml = false) {
   if (status === 403 || status === 503) return true;
   const low = String(body || '').toLowerCase();
-  return low.includes('just a moment...') || low.includes('cdn-cgi/challenge-platform');
+  if (
+    low.includes('just a moment') ||
+    low.includes('cdn-cgi/challenge-platform') ||
+    low.includes('attention required')
+  ) {
+    return true;
+  }
+  if (requirePrmoviesHtml && !low.includes('ml-item') && !low.includes('movies-list')) {
+    return true;
+  }
+  return false;
 }
 
-async function fetchSingle(url, referer = null) {
+async function fetchSingle(url, referer = null, requirePrmoviesHtml = false, trace = null) {
   try {
-    const res = await fetchWithTimeout(url, { headers: browserHeaders(referer), redirect: 'follow' }, 8000);
+    const res = await fetchWithTimeout(url, { headers: browserHeaders(referer), redirect: 'follow' }, 7000);
     const text = await res.text();
-    if (res.ok && !isCfPage(res.status, text)) return text;
-  } catch {
-    // ignore
+    if (trace) trace.lastAttempt = `${new URL(url).host}:${res.status}`;
+    if (res.ok && !isCfOrInvalid(res.status, text, requirePrmoviesHtml)) return text;
+  } catch (e) {
+    if (trace) trace.lastAttempt = `${url.slice(0, 35)}:${e.name}`;
   }
   return null;
 }
 
-async function getPageWithMirrors(pathOrUrl, referer = null) {
+async function getPageWithMirrors(pathOrUrl, referer = null, requirePrmoviesHtml = false, trace = null) {
   await refreshFirebaseMirror();
   const matched = MIRROR_DOMAINS.find((d) => pathOrUrl.toLowerCase().startsWith(d.toLowerCase()));
-  if (!matched && pathOrUrl.startsWith('http')) return fetchSingle(pathOrUrl, referer);
+  if (!matched && pathOrUrl.startsWith('http')) {
+    return fetchSingle(pathOrUrl, referer, requirePrmoviesHtml, trace);
+  }
 
   const suffix = matched ? pathOrUrl.slice(matched.length) : pathOrUrl;
   const candidates = [...new Set([activeDomain, ...MIRROR_DOMAINS])];
 
   for (const domain of candidates) {
-    const html = await fetchSingle(`${domain}${suffix}`, referer);
+    const html = await fetchSingle(`${domain}${suffix}`, referer, requirePrmoviesHtml, trace);
     if (html) {
       activeDomain = domain;
+      if (trace) trace.workingDomain = domain;
       return html;
     }
   }
@@ -157,7 +171,7 @@ async function resolveVidsrc(embedUrl, referer, out, seen) {
   return true;
 }
 
-async function getStreamsForTitle({ type, title, year, season = null, episode = null }) {
+async function getStreamsForTitle({ type, title, year, season = null, episode = null }, trace = null) {
   if (!title) return [];
   const variants = getSearchVariants(title);
   const candidates = [];
@@ -165,7 +179,10 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
 
   for (const q of variants) {
     const searchHtml = await getPageWithMirrors(
-      `/?s=${encodeURIComponent(q).replace(/%20/g, '+')}`
+      `/?s=${encodeURIComponent(q).replace(/%20/g, '+')}`,
+      null,
+      true,
+      trace
     );
     if (!searchHtml) continue;
 
@@ -190,6 +207,7 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
     if (candidates.length) break;
   }
 
+  if (trace) trace.searchHits = candidates.length;
   if (!candidates.length) return [];
 
   const scored = candidates
@@ -206,10 +224,11 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
     .sort((a, b) => b.score - a.score);
 
   const match = scored[0] ? scored[0].c : null;
+  if (trace) trace.matched = match ? match.title : null;
   if (!match) return [];
 
   let pageUrl = match.url;
-  let html = await getPageWithMirrors(pageUrl);
+  let html = await getPageWithMirrors(pageUrl, null, false, trace);
   if (!html) return [];
 
   if (type === 'series' && /\/series\//i.test(pageUrl)) {
@@ -233,7 +252,7 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
 
     if (epUrl) {
       pageUrl = epUrl;
-      html = await getPageWithMirrors(pageUrl, match.url);
+      html = await getPageWithMirrors(pageUrl, match.url, false, trace);
       if (!html) return [];
     }
   }
