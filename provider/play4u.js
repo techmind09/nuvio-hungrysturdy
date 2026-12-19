@@ -128,33 +128,37 @@ function maxHeight(list) {
   return best;
 }
 
-async function searchPlay4u(query, type) {
+async function searchPlay4u(query, type, trace = null) {
   const url = `${mainUrl}/api/search.php?q=${encodeURIComponent(query)}&page=1&per_page=20${
     type ? `&type=${encodeURIComponent(type)}` : ''
   }`;
   try {
     const res = await fetchWithTimeout(url, { headers: browserHeaders() }, 9000);
+    if (trace) trace.searchStatus = res.status;
     if (!res.ok) return [];
     const data = await res.json();
     return (data && Array.isArray(data.items) && data.items) || [];
-  } catch {
+  } catch (e) {
+    if (trace) trace.searchError = e.message;
     return [];
   }
 }
 
-async function getStreamsForTitle({ type, title, year, imdbId, season = null, episode = null }) {
+async function getStreamsForTitle({ type, title, year, imdbId, season = null, episode = null }, trace = null) {
   if (!title) return [];
   await refreshDomain();
+  if (trace) trace.domain = mainUrl;
 
   const targetType = type === 'series' ? 'series' : 'movie';
   const variants = getSearchVariants(title);
   let items = [];
 
   for (const q of variants) {
-    items = await searchPlay4u(q, targetType);
-    if (!items.length) items = await searchPlay4u(q, null);
+    items = await searchPlay4u(q, targetType, trace);
+    if (!items.length) items = await searchPlay4u(q, null, trace);
     if (items.length) break;
   }
+  if (trace) trace.searchHits = items.length;
   if (!items.length) return [];
 
   const scored = items
@@ -173,6 +177,7 @@ async function getStreamsForTitle({ type, title, year, imdbId, season = null, ep
     .sort((a, b) => b.score - a.score);
 
   const match = scored[0] ? scored[0].it : null;
+  if (trace) trace.matched = match ? `${match.title} (${match.year}) -> ${match.watch}` : null;
   if (!match) return [];
 
   const pageUrl = usableLink(match.watch);
@@ -181,9 +186,11 @@ async function getStreamsForTitle({ type, title, year, imdbId, season = null, ep
   let html = '';
   try {
     const res = await fetchWithTimeout(pageUrl, { headers: browserHeaders() }, 10000);
+    if (trace) trace.pageStatus = res.status;
     if (!res.ok) return [];
     html = await res.text();
-  } catch {
+  } catch (e) {
+    if (trace) trace.pageError = e.message;
     return [];
   }
 
@@ -220,7 +227,7 @@ async function getStreamsForTitle({ type, title, year, imdbId, season = null, ep
           pushHls((s.label || 'Play4u').trim(), link, maxHeight(s.qualities) || 1080, audio);
         }
       } catch {
-        // fall through to raw regex
+        // fallback below
       }
     }
 
@@ -235,7 +242,6 @@ async function getStreamsForTitle({ type, title, year, imdbId, season = null, ep
     return streams;
   }
 
-  // Series handling
   const rawSeries = extractVar(html, '__PA_SERIES__');
   if (!rawSeries) return [];
   let series;
