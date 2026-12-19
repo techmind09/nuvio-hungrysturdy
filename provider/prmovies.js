@@ -1,7 +1,11 @@
 const cheerio = require('cheerio');
+const { getSearchVariants, scoreCandidate } = require('./matcher');
 
+const FIREBASE_URL = 'https://cloudstreampluginhelper-default-rtdb.firebaseio.com/.json';
 const MIRROR_DOMAINS = [
   'https://prmovies.style',
+  'https://prmovies.press',
+  'https://prmovies.mba',
   'https://prmovies.com.cv',
   'https://prmovies.kids',
   'https://prmovies.coupons',
@@ -12,14 +16,31 @@ const UA =
   'Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.82 Mobile Safari/537.36';
 
 let activeDomain = MIRROR_DOMAINS[0];
+let fbCheckedAt = 0;
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 8500) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function refreshFirebaseMirror() {
+  if (Date.now() - fbCheckedAt < 5 * 60 * 1000) return;
+  fbCheckedAt = Date.now();
+  try {
+    const res = await fetchWithTimeout(FIREBASE_URL, {}, 4000);
+    if (!res.ok) return;
+    const data = await res.json();
+    const raw = data && (data.prmovies || data.prmovies_url);
+    if (typeof raw === 'string' && raw.startsWith('http')) {
+      activeDomain = raw.trim().replace(/^['"]|['"]$/g, '').replace(/\/+$/, '');
+    }
+  } catch {
+    // keep default
   }
 }
 
@@ -42,11 +63,7 @@ function isCfPage(status, body) {
 
 async function fetchSingle(url, referer = null) {
   try {
-    const res = await fetchWithTimeout(
-      url,
-      { headers: browserHeaders(referer), redirect: 'follow' },
-      9000
-    );
+    const res = await fetchWithTimeout(url, { headers: browserHeaders(referer), redirect: 'follow' }, 8000);
     const text = await res.text();
     if (res.ok && !isCfPage(res.status, text)) return text;
   } catch {
@@ -56,10 +73,10 @@ async function fetchSingle(url, referer = null) {
 }
 
 async function getPageWithMirrors(pathOrUrl, referer = null) {
+  await refreshFirebaseMirror();
   const matched = MIRROR_DOMAINS.find((d) => pathOrUrl.toLowerCase().startsWith(d.toLowerCase()));
-  if (!matched && pathOrUrl.startsWith('http')) {
-    return fetchSingle(pathOrUrl, referer);
-  }
+  if (!matched && pathOrUrl.startsWith('http')) return fetchSingle(pathOrUrl, referer);
+
   const suffix = matched ? pathOrUrl.slice(matched.length) : pathOrUrl;
   const candidates = [...new Set([activeDomain, ...MIRROR_DOMAINS])];
 
@@ -82,14 +99,6 @@ function fixUrl(href, base = activeDomain) {
   } catch {
     return href;
   }
-}
-
-function normalize(str) {
-  return String(str || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 async function resolveSpeedostream(embedUrl, label, out, seen) {
@@ -115,10 +124,7 @@ async function resolveSpeedostream(embedUrl, label, out, seen) {
     name: 'Prmovies\nHD',
     title: `${label.slice(0, 40) || 'Prmovies'} [HLS]`,
     url: m3u8,
-    behaviorHints: {
-      notWebReady: true,
-      proxyHeaders: { request: { 'User-Agent': UA, Referer: referer } },
-    },
+    behaviorHints: { notWebReady: true, proxyHeaders: { request: { 'User-Agent': UA, Referer: referer } } },
   });
   return true;
 }
@@ -130,8 +136,7 @@ async function resolveVidsrc(embedUrl, referer, out, seen) {
   if (!html1) return false;
 
   const $1 = cheerio.load(html1);
-  const src = ($1('iframe[src]').first().attr('src') || '').trim();
-  const playerUrl = fixUrl(src, clean);
+  const playerUrl = fixUrl(($1('iframe[src]').first().attr('src') || '').trim(), clean);
   if (!playerUrl.startsWith('http')) return false;
 
   const html2 = await fetchSingle(playerUrl, clean);
@@ -139,7 +144,6 @@ async function resolveVidsrc(embedUrl, referer, out, seen) {
 
   const m3u8 =
     (/file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/.exec(html2) || [])[1] ||
-    (/file["']?\s*["']?["']?([^"']+\.m3u8[^"']*)["']/.exec(html2) || [])[1] ||
     (/https:[^"' ]+\.m3u8[^"' ]*/.exec(html2) || [])[0];
   if (!m3u8 || !m3u8.startsWith('http') || seen.has(m3u8)) return false;
   seen.add(m3u8);
@@ -148,64 +152,66 @@ async function resolveVidsrc(embedUrl, referer, out, seen) {
     name: 'Prmovies\nHD',
     title: 'Prmovies • VidSrc [HLS]',
     url: m3u8,
-    behaviorHints: {
-      notWebReady: true,
-      proxyHeaders: { request: { 'User-Agent': UA, Referer: playerUrl } },
-    },
+    behaviorHints: { notWebReady: true, proxyHeaders: { request: { 'User-Agent': UA, Referer: playerUrl } } },
   });
   return true;
 }
 
 async function getStreamsForTitle({ type, title, year, season = null, episode = null }) {
   if (!title) return [];
-
-  const searchHtml = await getPageWithMirrors(
-    `/?s=${encodeURIComponent(title.trim()).replace(/%20/g, '+')}`
-  );
-  if (!searchHtml) return [];
-
-  const $s = cheerio.load(searchHtml);
+  const variants = getSearchVariants(title);
   const candidates = [];
-  $s('.ml-item').each((_, el) => {
-    const card = $s(el);
-    const a = card.find('a.ml-mask').first();
-    const href = fixUrl(a.attr('href'));
-    const cardTitle = (
-      a.attr('oldtitle') ||
-      a.attr('title') ||
-      card.find('.mli-info h2').text() ||
-      card.find('img.mli-thumb').attr('alt') ||
-      ''
-    ).trim();
-    if (!href || !cardTitle) return;
-    const isSeries =
-      /\/series\//i.test(href) || /\bseason\s*\d|\bepisode\s*\d|\bs\d{1,2}\b/i.test(cardTitle);
-    candidates.push({ title: cardTitle, url: href, isSeries });
-  });
+  const seenUrls = new Set();
+
+  for (const q of variants) {
+    const searchHtml = await getPageWithMirrors(
+      `/?s=${encodeURIComponent(q).replace(/%20/g, '+')}`
+    );
+    if (!searchHtml) continue;
+
+    const $s = cheerio.load(searchHtml);
+    $s('.ml-item').each((_, el) => {
+      const card = $s(el);
+      const a = card.find('a.ml-mask').first();
+      const href = fixUrl(a.attr('href'));
+      const cardTitle = (
+        a.attr('oldtitle') ||
+        a.attr('title') ||
+        card.find('.mli-info h2').text() ||
+        card.find('img.mli-thumb').attr('alt') ||
+        ''
+      ).trim();
+      if (!href || !cardTitle || seenUrls.has(href)) return;
+      seenUrls.add(href);
+      const isSeries =
+        /\/series\//i.test(href) || /\bseason\s*\d|\bepisode\s*\d|\bs\d{1,2}\b/i.test(cardTitle);
+      candidates.push({ title: cardTitle, url: href, isSeries });
+    });
+    if (candidates.length) break;
+  }
 
   if (!candidates.length) return [];
 
-  const normTarget = normalize(title);
   const scored = candidates
-    .map((c) => {
-      let score = 0;
-      const cleanCand = normalize(c.title.replace(/\(\d{4}\).*$/, ''));
-      if (cleanCand === normTarget) score += 100;
-      else if (cleanCand.includes(normTarget) || normTarget.includes(cleanCand)) score += 60;
-      if (year && c.title.includes(String(year))) score += 30;
-      if ((type === 'series') === c.isSeries) score += 20;
-      return { c, score };
-    })
+    .map((c) => ({
+      c,
+      score: scoreCandidate(c.title, title, {
+        targetYear: year,
+        targetType: type,
+        candIsSeries: c.isSeries,
+        targetSeason: season,
+      }),
+    }))
+    .filter((x) => x.score >= 60)
     .sort((a, b) => b.score - a.score);
 
-  const match = scored[0] && scored[0].score >= 55 ? scored[0].c : null;
+  const match = scored[0] ? scored[0].c : null;
   if (!match) return [];
 
   let pageUrl = match.url;
   let html = await getPageWithMirrors(pageUrl);
   if (!html) return [];
 
-  // Series episode page lookup
   if (type === 'series' && /\/series\//i.test(pageUrl)) {
     const $ser = cheerio.load(html);
     const targetS = Number(season || 1);
@@ -214,20 +220,14 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
 
     $ser('#seasons .tvseason').each((_, sEl) => {
       if (epUrl) return;
-      const sTitle = $ser(sEl).find('.les-title strong').text() || 'Season 1';
-      const sm = /\bseason\s*(\d+)/i.exec(sTitle);
-      const sNum = sm ? parseInt(sm[1], 10) : 1;
-      if (sNum !== targetS) return;
-
+      const sm = /\bseason\s*(\d+)/i.exec($ser(sEl).find('.les-title strong').text() || 'Season 1');
+      if ((sm ? parseInt(sm[1], 10) : 1) !== targetS) return;
       $ser(sEl)
         .find('.les-content a[href]')
         .each((__, aEl) => {
           if (epUrl) return;
-          const lbl = $ser(aEl).text().trim();
-          const em = /\bepisode\s*[-:]?\s*(\d+)/i.exec(lbl);
-          if (em && parseInt(em[1], 10) === targetE) {
-            epUrl = fixUrl($ser(aEl).attr('href'));
-          }
+          const em = /\bepisode\s*[-:]?\s*(\d+)/i.exec($ser(aEl).text().trim());
+          if (em && parseInt(em[1], 10) === targetE) epUrl = fixUrl($ser(aEl).attr('href'));
         });
     });
 
@@ -244,8 +244,7 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
 
   const tabLabels = new Map();
   $('.player_nav .idTabs li').each((_, li) => {
-    const anchor = $(li).find('a[href^="#"]').first();
-    const tabId = (anchor.attr('href') || '').replace(/^#/, '');
+    const tabId = ($(li).find('a[href^="#"]').first().attr('href') || '').replace(/^#/, '');
     const lbl = $(li).find('.les-content').text().trim();
     if (tabId && lbl) tabLabels.set(tabId, lbl);
   });
@@ -254,9 +253,8 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
   $('#player2 iframe[src], #content-embed iframe[src], div.movieplay iframe[src]').each((_, el) => {
     const src = ($(el).attr('src') || '').trim();
     if (!src) return;
-    if (/vidsrc/i.test(src)) {
-      tasks.push(resolveVidsrc(src, pageUrl, out, seen));
-    } else if (/speedostream/i.test(src) && src.includes('embed-')) {
+    if (/vidsrc/i.test(src)) tasks.push(resolveVidsrc(src, pageUrl, out, seen));
+    else if (/speedostream/i.test(src) && src.includes('embed-')) {
       const parentTab = $(el)
         .parents()
         .toArray()
@@ -265,7 +263,6 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
       tasks.push(resolveSpeedostream(src, lbl, out, seen));
     }
   });
-
   await Promise.all(tasks);
 
   if (!out.length) {
@@ -286,3 +283,4 @@ module.exports = {
   name: 'Prmovies',
   getStreamsForTitle,
 };
+
