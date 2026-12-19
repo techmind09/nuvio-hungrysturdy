@@ -46,7 +46,7 @@ const CATALOG_ROWS = [
 
 const manifest = {
   id: 'com.hungrysturdy.vegamovies.nuvio',
-  version: '1.0.0',
+  version: '1.0.1',
   name: 'VegaMovies • Nuvio',
   description: 'VegaMovies & RogMovies movies, web series, dual audio, 4K UHD & direct fast servers for Nuvio/Stremio.',
   logo: 'https://vegamovies.lease/favicon.ico',
@@ -79,4 +79,5 @@ const manifest = {
 };
 
 module.exports = { manifest, CATALOG_ROWS };
+
 
