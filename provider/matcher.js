@@ -11,11 +11,6 @@ const STOP_WORDS = new Set([
 const JUNK_VIDEO_RE =
   /\b(8d\s*audio|ambient\s*music|sleep\s*music|melancholic|melody|soundtrack|ost|bgm|lofi|lo-fi|slowed|reverb|remix|ringtone|theme\s*song|piano\s*cover|guitar\s*cover|full\s*album|jukebox|lyrical|video\s*song|official\s*trailer|teaser\s*trailer|ending\s*explained|movie\s*recap|recap|reaction|whatsapp\s*status|fan\s*edit|mashup)\b/i;
 
-function isJunkVideoTitle(raw, targetTitle = '') {
-  const value = String(raw || '');
-  return Boolean(value) && JUNK_VIDEO_RE.test(value) && !JUNK_VIDEO_RE.test(String(targetTitle || ''));
-}
-
 function normalize(str) {
   return String(str || '')
     .toLowerCase()
@@ -109,7 +104,7 @@ function scoreCandidate(
   }
 
   // Reject music / 8D audio / trailer / recap uploads unless target itself has that word
-  if (isJunkVideoTitle(candidateRaw, targetTitle)) {
+  if (JUNK_VIDEO_RE.test(String(candidateRaw || '')) && !JUNK_VIDEO_RE.test(String(targetTitle || ''))) {
     return 0;
   }
 
@@ -277,7 +272,6 @@ module.exports = {
   cleanSearchQuery,
   getSearchVariants,
   stripReleaseJunk,
-  isJunkVideoTitle,
   scoreCandidate,
   resolveHubCloud,
 };
