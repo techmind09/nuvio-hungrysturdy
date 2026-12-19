@@ -12,6 +12,9 @@ The repository also includes a separate MovieFox scraper for Nuvio.
 
 ```text
 https://hungrysturdy-vegamovies.vercel.app/manifest.json
+```
+
+```text
 https://nuvio-hungrysturdy.onrender.com/manifest.json
 
 ```
