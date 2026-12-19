@@ -46,7 +46,7 @@ const CATALOG_ROWS = [
 
 const manifest = {
   id: 'com.hungrysturdy.hungrysturdy-vegamovies',
-  version: '1.0.1',
+  version: '1.0.2',
   name: 'HungrySturdy-VegaMovies',
   description: 'VegaMovies & RogMovies movies, web series, dual audio, 4K UHD & direct fast servers for Nuvio/Stremio.',
   logo: 'https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg',
