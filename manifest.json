@@ -1,9 +1,9 @@
 {
-  "id": 'com.hungrysturdy.hungrysturdy-vegamovies',
-  "version": "1.0.1",
+  "id": "com.hungrysturdy.hungrysturdy-vegamovies",
+  "version": "1.0.2",
   "name": "HungrySturdy-VegaMovies",
   "description": "VegaMovies & RogMovies movies, web series, dual audio, 4K UHD & direct fast servers for Nuvio/Stremio.",
-  "logo": "https://vegamovies.lease/favicon.ico",
+  "logo": "https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg",
   "types": [
     "movie",
     "series"
@@ -38,14 +38,8 @@
       "id": "vega_latest",
       "name": "Latest • Vegamovies",
       "extra": [
-        {
-          "name": "search",
-          "isRequired": false
-        },
-        {
-          "name": "skip",
-          "isRequired": false
-        }
+        { "name": "search", "isRequired": false },
+        { "name": "skip", "isRequired": false }
       ]
     },
     {
@@ -53,470 +47,258 @@
       "id": "rog_latest",
       "name": "Latest • Rogmovies",
       "extra": [
-        {
-          "name": "search",
-          "isRequired": false
-        },
-        {
-          "name": "skip",
-          "isRequired": false
-        }
+        { "name": "search", "isRequired": false },
+        { "name": "skip", "isRequired": false }
       ]
     },
     {
       "type": "movie",
       "id": "rog_bollywood",
       "name": "Bollywood • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "rog_hindi_dubbed",
       "name": "Hindi Dubbed • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_dual_movies",
       "name": "Dual Audio Movies • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "series",
       "id": "vega_dual_series",
       "name": "Dual Audio Series • Vegamovies",
       "extra": [
-        {
-          "name": "search",
-          "isRequired": false
-        },
-        {
-          "name": "skip",
-          "isRequired": false
-        }
+        { "name": "search", "isRequired": false },
+        { "name": "skip", "isRequired": false }
       ]
     },
     {
       "type": "movie",
       "id": "rog_tamil",
       "name": "Tamil • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "rog_telugu",
       "name": "Telugu • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "rog_malayalam",
       "name": "Malayalam • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "rog_kannada",
       "name": "Kannada • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "rog_punjabi",
       "name": "Punjabi • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "rog_marathi",
       "name": "Marathi • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "rog_bengali",
       "name": "Bengali • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "rog_gujarati",
       "name": "Gujarati • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "series",
       "id": "vega_anime",
       "name": "Anime • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "series",
       "id": "vega_kdrama",
       "name": "K-Drama • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "series",
       "id": "vega_netflix",
       "name": "Netflix Series • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "series",
       "id": "rog_netflix",
       "name": "Netflix Series • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "series",
       "id": "vega_prime",
       "name": "Prime Video Series • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "series",
       "id": "rog_prime",
       "name": "Prime Video Series • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "series",
       "id": "vega_appletv",
       "name": "Apple TV+ Series • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "series",
       "id": "vega_jiohotstar",
       "name": "JioHotstar Series • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "series",
       "id": "vega_wwe",
       "name": "WWE Shows • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_action",
       "name": "Action • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_comedy",
       "name": "Comedy • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_drama",
       "name": "Drama • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_thriller",
       "name": "Thriller • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_horror",
       "name": "Horror • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_scifi",
       "name": "Sci-Fi • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_romance",
       "name": "Romance • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_animation",
       "name": "Animation • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_crime",
       "name": "Crime • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_adventure",
       "name": "Adventure • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_fantasy",
       "name": "Fantasy • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_mystery",
       "name": "Mystery • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_documentary",
       "name": "Documentary • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_family",
       "name": "Family • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_2026",
       "name": "2026 • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "rog_2026",
       "name": "2026 • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_4k",
       "name": "4K UHD • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "rog_4k",
       "name": "4K UHD • Rogmovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_1080p",
       "name": "1080p • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     },
     {
       "type": "movie",
       "id": "vega_60fps",
       "name": "60FPS • Vegamovies",
-      "extra": [
-        {
-          "name": "skip",
-          "isRequired": false
-        }
-      ]
+      "extra": [{ "name": "skip", "isRequired": false }]
     }
   ],
   "idPrefixes": [
@@ -524,3 +306,4 @@
     "tt"
   ]
 }
+
