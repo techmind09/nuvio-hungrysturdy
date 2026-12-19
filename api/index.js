@@ -1,5 +1,6 @@
 const { manifest } = require('../manifest.js');
-const { getCatalog, getMeta, getStreams, debugStreams } = require('../provider');
+const provider = require('../provider/index.js');
+const { getCatalog, getMeta, getStreams, debugStreams } = provider;
 
 function sendJson(res, status, data, cacheSeconds = 300, isHead = false) {
   res.statusCode = status;
@@ -149,7 +150,16 @@ module.exports = async function handler(req, res) {
     const debugMatch = /^\/debug\/([^/]+)\/(.+)\.json$/.exec(pathname);
     if (debugMatch) {
       if (typeof debugStreams !== 'function') {
-        return sendJson(res, 500, { error: 'debugStreams is not exported from provider/index.js' }, 0, isHead);
+        return sendJson(
+          res,
+          500,
+          {
+            error: 'debugStreams is not exported from provider/index.js',
+            exportsFound: Object.keys(provider || {}),
+          },
+          0,
+          isHead
+        );
       }
       const type = safeDecode(debugMatch[1]);
       const id = safeDecode(debugMatch[2]);
