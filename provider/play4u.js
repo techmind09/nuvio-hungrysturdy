@@ -239,6 +239,20 @@ async function getStreamsForTitle({ type, title, year, imdbId, season = null, ep
         }
       }
     }
+    // New Play4u pages expose the primary link on `item.video_url` instead of
+    // the legacy streams array. Prefer it when present; it is already a normal
+    // URL or a site-sealed value and still goes through the same validation.
+    if (!streams.length) {
+      try {
+        const rawItem = rawVar ? JSON.parse(rawVar).item : null;
+        const itemLink = rawItem && usableLink(unseal(rawItem.video_url, sealKey));
+        if (itemLink && /\.(m3u8|mp4)(?:$|\?)/i.test(itemLink)) {
+          pushHls('Play4u Primary', itemLink, maxHeight(rawItem.qualities) || 1080, '');
+        }
+      } catch {
+        // keep an empty result if the page has no usable media URL
+      }
+    }
     return streams;
   }
 
@@ -279,4 +293,5 @@ module.exports = {
   name: 'Play4u',
   getStreamsForTitle,
 };
+
 
