@@ -108,7 +108,7 @@ async function extractWatch(watchUrl, fallbackQuality, out, seen, label = '') {
   }
 }
 
-async function extractMultiCloud(viewUrl, label, out, seen, depth = 0) {
+async function extractMultiCloud(viewUrl, label, out, seen, depth = 0, trace = null) {
   if (depth > 2) return;
   const low = viewUrl.toLowerCase();
   if (low.includes('/watch/')) return extractWatch(viewUrl, extractQuality(label), out, seen, label);
@@ -118,19 +118,30 @@ async function extractMultiCloud(viewUrl, label, out, seen, depth = 0) {
 
   try {
     const res = await fetchWithTimeout(viewUrl, { headers: headers(`${MAIN_URL}/`) }, 9000);
+    if (trace) trace.viewStatus = res.status;
     if (!res.ok) return;
-    const $ = cheerio.load(await res.text());
+    const html = await res.text();
+    const $ = cheerio.load(html);
     const fileName = $('div.file-icon-name').first().text().trim();
     const quality = extractQuality(fileName) || extractQuality(label);
 
     const btns = [];
-    $('a.premium-btn').each((_, el) => {
+    $('a.premium-btn, a[href]').each((_, el) => {
       const href = ($(el).attr('href') || '').trim();
-      if (href && href !== '#') btns.push(fixUrl(href, viewUrl));
+      if (!href || href === '#') return;
+      const abs = fixUrl(href, viewUrl);
+      if (
+        $(el).hasClass('premium-btn') ||
+        /\/watch\/|multidownload\.|reqinstant\.|dlinstant\.|hubcloud|pixeldrain/i.test(abs)
+      ) {
+        btns.push(abs);
+      }
     });
+    const uniqueBtns = [...new Set(btns)];
+    if (trace) trace.viewBtns = uniqueBtns.length;
 
     await Promise.all(
-      btns.slice(0, 6).map(async (href) => {
+      uniqueBtns.slice(0, 6).map(async (href) => {
         const hLow = href.toLowerCase();
         if (hLow.includes('/watch/')) return extractWatch(href, quality, out, seen, label);
         if (hLow.includes('multidownload.')) {
@@ -148,44 +159,38 @@ async function extractMultiCloud(viewUrl, label, out, seen, depth = 0) {
         if (hLow.includes('pixeldrain')) {
           const id = href.split('?')[0].replace(/\/+$/, '').split('/').pop();
           if (id) {
-            pushStream(
-              out,
-              seen,
-              'PixelDrain',
-              `${new URL(href).origin}/api/file/${id}`,
-              viewUrl,
-              quality,
-              label
-            );
+            pushStream(out, seen, 'PixelDrain', `${new URL(href).origin}/api/file/${id}`, viewUrl, quality, label);
           }
           return;
         }
         if (hLow.includes('multicloudlinks.com/view/') && href !== viewUrl) {
-          return extractMultiCloud(href, label, out, seen, depth + 1);
+          return extractMultiCloud(href, label, out, seen, depth + 1, trace);
         }
       })
     );
-  } catch {
-    // ignore
+  } catch (e) {
+    if (trace) trace.viewError = e.message;
   }
 }
 
-async function searchOnce(query) {
+async function searchOnce(query, trace = null) {
+  // Primary: /search/<query>/ (India4MoviesProvider.kt ke mutabik)
   const urls = [
-    `${MAIN_URL}/?s=${encodeURIComponent(query)}`,
     `${MAIN_URL}/search/${encodeURIComponent(query)}/`,
+    `${MAIN_URL}/?s=${encodeURIComponent(query)}`,
   ];
 
   for (const url of urls) {
     try {
       const res = await fetchWithTimeout(url, { headers: headers() }, 8500);
+      if (trace) trace.searchStatus = res.status;
       if (!res.ok) continue;
       const $ = cheerio.load(await res.text());
       const items = [];
-      $('div.posts-wrapper article, article.post').each((_, el) => {
+      $('div.posts-wrapper article, article.post, article').each((_, el) => {
         const art = $(el);
-        const linkEl = art.find('h2.blog-entry-title a').first().length
-          ? art.find('h2.blog-entry-title a').first()
+        const linkEl = art.find('h2.blog-entry-title a, h2 a, h3 a').first().length
+          ? art.find('h2.blog-entry-title a, h2 a, h3 a').first()
           : art.find('div.nv-post-thumbnail-wrap a').first();
         const href = linkEl.attr('href');
         const fullTitle = linkEl.text().trim() || (linkEl.attr('aria-label') || '').trim();
@@ -197,40 +202,44 @@ async function searchOnce(query) {
         items.push({ rawTitle: fullTitle, url: fixUrl(href), isSeries });
       });
       if (items.length) return items;
-    } catch {
-      // try next url
+    } catch (e) {
+      if (trace) trace.searchError = e.message;
     }
   }
   return [];
 }
 
-async function processPost(match, { type, episode }, out, seen) {
+async function processPost(match, { type, episode }, out, seen, trace = null) {
   let html = '';
   try {
     const res = await fetchWithTimeout(match.url, { headers: headers() }, 9000);
+    if (trace) trace.detailStatus = res.status;
     if (!res.ok) return;
     html = await res.text();
-  } catch {
+  } catch (e) {
+    if (trace) trace.detailError = e.message;
     return;
   }
 
   const $ = cheerio.load(html);
   const buttons = [];
-  $('div.mp-section a.mp-btn').each((_, el) => {
+  $('div.mp-section a.mp-btn, a.mp-btn, a[href*="multicloudlinks.com"], a[href*="dlinstant.xyz"]').each((_, el) => {
     const a = $(el);
     const href = (a.attr('href') || '').trim();
     const label = a.text().trim();
     if (!href || href === '#' || /encoding process/i.test(label)) return;
     buttons.push({ url: fixUrl(href, match.url), label });
   });
-  if (!buttons.length) return;
+  const uniqueButtons = [...new Map(buttons.map((b) => [b.url, b])).values()];
+  if (trace) trace.buttonsFound = uniqueButtons.length;
+  if (!uniqueButtons.length) return;
 
-  let targetLinks = buttons;
+  let targetLinks = uniqueButtons;
 
   if (type === 'series') {
     const targetEp = Number(episode || 1);
     const epTargets = [];
-    const viewButtons = buttons.filter((b) => /multicloudlinks\.com\/view\//i.test(b.url));
+    const viewButtons = uniqueButtons.filter((b) => /multicloudlinks\.com\/view\//i.test(b.url));
 
     await Promise.all(
       viewButtons.slice(0, 4).map(async (btn) => {
@@ -274,18 +283,17 @@ async function processPost(match, { type, episode }, out, seen) {
     );
 
     if (!epTargets.length) {
-      for (const btn of buttons) {
+      for (const btn of uniqueButtons) {
         const m = /(?:Episode|Ep)[\s._-]*(\d+)/i.exec(btn.label);
         if (m && parseInt(m[1], 10) === targetEp) epTargets.push(btn);
       }
     }
-
     targetLinks = epTargets;
   }
 
   await Promise.all(
     targetLinks.slice(0, 5).map(({ url, label }) => {
-      if (/multicloudlinks\.com/i.test(url)) return extractMultiCloud(url, label, out, seen);
+      if (/multicloudlinks\.com/i.test(url)) return extractMultiCloud(url, label, out, seen, 0, trace);
       if (/dlinstant\.xyz|reqinstant\./i.test(url)) {
         return extractDlInstant(url, match.url, out, seen, label);
       }
@@ -294,13 +302,13 @@ async function processPost(match, { type, episode }, out, seen) {
   );
 }
 
-async function getStreamsForTitle({ type, title, year, season = null, episode = null }) {
+async function getStreamsForTitle({ type, title, year, season = null, episode = null }, trace = null) {
   if (!title) return [];
   const variants = getSearchVariants(title);
   const allFound = new Map();
 
   for (const q of variants) {
-    const items = await searchOnce(q);
+    const items = await searchOnce(q, trace);
     for (const it of items) {
       if (!allFound.has(it.url)) allFound.set(it.url, it);
     }
@@ -308,6 +316,7 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
   }
 
   const candidates = [...allFound.values()];
+  if (trace) trace.searchHits = candidates.length;
   if (!candidates.length) return [];
 
   const matched = candidates
@@ -324,11 +333,12 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
     .sort((a, b) => b.score - a.score)
     .slice(0, 2);
 
+  if (trace) trace.matched = matched.map((x) => `${x.c.rawTitle.slice(0, 50)} [${x.score}]`);
   if (!matched.length) return [];
 
   const out = [];
   const seen = new Set();
-  await Promise.all(matched.map(({ c }) => processPost(c, { type, episode }, out, seen)));
+  await Promise.all(matched.map(({ c }) => processPost(c, { type, episode }, out, seen, trace)));
   return out;
 }
 
