@@ -1,12 +1,12 @@
 const { manifest } = require('../manifest.js');
 const { getCatalog, getMeta, getStreams } = require('../provider/vegamovies');
 
-function sendJson(res, status, data, cacheSeconds = 300) {
+function sendJson(res, status, data, cacheSeconds = 300, isHead = false) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
   if (cacheSeconds > 0) {
     res.setHeader(
       'Cache-Control',
@@ -15,7 +15,16 @@ function sendJson(res, status, data, cacheSeconds = 300) {
   } else {
     res.setHeader('Cache-Control', 'no-store');
   }
+  if (isHead) return res.end();
   res.end(JSON.stringify(data));
+}
+
+function safeDecode(str) {
+  try {
+    return decodeURIComponent(str);
+  } catch {
+    return str;
+  }
 }
 
 function parseExtra(extraStr) {
@@ -24,8 +33,8 @@ function parseExtra(extraStr) {
   for (const part of extraStr.split('&')) {
     const idx = part.indexOf('=');
     if (idx === -1) continue;
-    const k = decodeURIComponent(part.slice(0, idx));
-    const v = decodeURIComponent(part.slice(idx + 1));
+    const k = safeDecode(part.slice(0, idx));
+    const v = safeDecode(part.slice(idx + 1));
     out[k] = v;
   }
   return out;
@@ -36,20 +45,35 @@ module.exports = async function handler(req, res) {
     res.statusCode = 204;
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Headers', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
     return res.end();
   }
-  if (req.method !== 'GET') {
-    res.setHeader('Allow', 'GET, OPTIONS');
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD, OPTIONS');
     return sendJson(res, 405, { error: 'Method Not Allowed' }, 0);
   }
 
+  const isHead = req.method === 'HEAD';
+
   try {
     const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-    const pathname = urlObj.pathname;
 
-    // Health check / Root
-    if (pathname === '/' || pathname === '') {
+    // Vercel rewrite __path param ko priority do
+    const rawPath = urlObj.searchParams.get('__path') || urlObj.pathname || '/';
+
+    // Double slashes & trailing slash clean karo
+    let pathname = rawPath.replace(/\/+/g, '/');
+    if (pathname.length > 1 && pathname.endsWith('/')) {
+      pathname = pathname.slice(0, -1);
+    }
+
+    // Agar Nuvio /manifest.json ke baad extra path jod de toh clean karo
+    if (pathname.startsWith('/manifest.json/')) {
+      pathname = pathname.slice('/manifest.json'.length);
+    }
+
+    // Health check (/health)
+    if (pathname === '/health') {
       const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:7000';
       const proto = req.headers['x-forwarded-proto'] || (req.socket?.encrypted ? 'https' : 'http');
       return sendJson(
@@ -62,54 +86,70 @@ module.exports = async function handler(req, res) {
           catalogs: manifest.catalogs.length,
           manifestUrl: `${proto}://${host}/manifest.json`,
         },
-        60
+        60,
+        isHead
       );
     }
 
-    // 1. Manifest
-    if (pathname === '/manifest.json') {
-      return sendJson(res, 200, manifest, 3600);
+    // 1. Manifest (/, /manifest, /manifest.json, /api/index sab par)
+    if (
+      pathname === '/' ||
+      pathname === '' ||
+      pathname === '/manifest' ||
+      pathname === '/manifest.json' ||
+      pathname === '/api/index' ||
+      pathname === '/api/index.js' ||
+      pathname.endsWith('/manifest.json')
+    ) {
+      return sendJson(res, 200, manifest, 3600, isHead);
     }
 
-    // 2. Catalog: /catalog/:type/:id.json  OR  /catalog/:type/:id/:extra.json
+    // 2. Catalog: /catalog/:type/:id.json OR /catalog/:type/:id/:extra.json
     const catalogMatch = /^\/catalog\/([^/]+)\/([^/]+?)(?:\/([^/]+))?\.json$/.exec(pathname);
     if (catalogMatch) {
-      const type = decodeURIComponent(catalogMatch[1]);
-      const id = decodeURIComponent(catalogMatch[2]);
+      const type = safeDecode(catalogMatch[1]);
+      const id = safeDecode(catalogMatch[2]);
       const extra = parseExtra(catalogMatch[3] || '');
       for (const key of ['search', 'skip']) {
-        if (!(key in extra) && urlObj.searchParams.has(key)) extra[key] = urlObj.searchParams.get(key);
+        if (!(key in extra) && urlObj.searchParams.has(key)) {
+          extra[key] = urlObj.searchParams.get(key);
+        }
       }
-      if (extra.skip !== undefined && (!/^\d+$/.test(extra.skip) || !Number.isSafeInteger(Number(extra.skip)) || Number(extra.skip) > 10000)) {
-        return sendJson(res, 400, { error: 'skip must be an integer between 0 and 10000' }, 0);
+      if (
+        extra.skip !== undefined &&
+        (!/^\d+$/.test(extra.skip) || !Number.isSafeInteger(Number(extra.skip)) || Number(extra.skip) > 10000)
+      ) {
+        return sendJson(res, 400, { error: 'skip must be an integer between 0 and 10000' }, 0, isHead);
       }
       const result = await getCatalog(type, id, extra);
-      return sendJson(res, 200, result, extra.search ? 120 : 600);
+      return sendJson(res, 200, result, extra.search ? 120 : 600, isHead);
     }
 
     // 3. Meta: /meta/:type/:id.json
     const metaMatch = /^\/meta\/([^/]+)\/(.+)\.json$/.exec(pathname);
     if (metaMatch) {
-      const type = decodeURIComponent(metaMatch[1]);
-      const id = decodeURIComponent(metaMatch[2]);
+      const type = safeDecode(metaMatch[1]);
+      const id = safeDecode(metaMatch[2]);
       const result = await getMeta(type, id);
-      return sendJson(res, 200, result, 600);
+      return sendJson(res, 200, result, 600, isHead);
     }
 
     // 4. Stream: /stream/:type/:id.json
     const streamMatch = /^\/stream\/([^/]+)\/(.+)\.json$/.exec(pathname);
     if (streamMatch) {
-      const type = decodeURIComponent(streamMatch[1]);
-      const id = decodeURIComponent(streamMatch[2]);
+      const type = safeDecode(streamMatch[1]);
+      const id = safeDecode(streamMatch[2]);
       const result = await getStreams(type, id);
-      return sendJson(res, 200, result, 180);
+      return sendJson(res, 200, result, 180, isHead);
     }
 
-    return sendJson(res, 404, { error: 'Not Found', path: pathname }, 0);
+    return sendJson(res, 404, { error: 'Not Found', path: pathname, rawUrl: req.url }, 0, isHead);
   } catch (err) {
-    if (err instanceof URIError) return sendJson(res, 400, { error: 'Invalid URL encoding' }, 0);
+    if (err instanceof URIError) {
+      return sendJson(res, 400, { error: 'Invalid URL encoding' }, 0, isHead);
+    }
     console.error('[VegaMovies Addon Error]', err);
-    return sendJson(res, 500, { error: 'Internal Server Error', message: err.message }, 0);
+    return sendJson(res, 500, { error: 'Internal Server Error', message: err.message }, 0, isHead);
   }
 };
 
