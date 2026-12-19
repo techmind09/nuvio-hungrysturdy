@@ -562,6 +562,7 @@ async function fetchDrivePage(url) {
 
   const page = parseDrivePage(res.text);
   drivePageCache.set(url, { data: page, ts: Date.now() });
+  if (drivePageCache.size > 200) drivePageCache.delete(drivePageCache.keys().next().value);
   return page;
 }
 
@@ -1202,6 +1203,7 @@ function parseDetail(html) {
 }
 
 const detailCache = new Map();
+const detailInFlight = new Map();
 
 async function fetchDetailByUrl(rawUrl) {
   await refreshDomains();
@@ -1216,18 +1218,30 @@ async function fetchDetailByUrl(rawUrl) {
   const cached = detailCache.get(liveUrl);
   if (cached && Date.now() - cached.ts < 10 * 60 * 1000) return cached.data;
 
-  const res = await retry(
-    () => fetchPage(liveUrl, { referer: site ? `${site.base}/` : null, timeoutMs: 18000 }),
-    2,
-    600
-  );
-  if (!res) return null;
+  if (detailInFlight.has(liveUrl)) return detailInFlight.get(liveUrl);
 
-  const detail = parseDetail(res.text);
-  if (!detail) return null;
-  detail.liveUrl = liveUrl;
-  detailCache.set(liveUrl, { data: detail, ts: Date.now() });
-  return detail;
+  const reqPromise = (async () => {
+    const res = await retry(
+      () => fetchPage(liveUrl, { referer: `${site.base}/`, timeoutMs: 18000 }),
+      2,
+      600
+    );
+    if (!res) return null;
+
+    const detail = parseDetail(res.text);
+    if (!detail) return null;
+    detail.liveUrl = liveUrl;
+    detailCache.set(liveUrl, { data: detail, ts: Date.now() });
+    if (detailCache.size > 200) detailCache.delete(detailCache.keys().next().value);
+    return detail;
+  })();
+
+  detailInFlight.set(liveUrl, reqPromise);
+  try {
+    return await reqPromise;
+  } finally {
+    detailInFlight.delete(liveUrl);
+  }
 }
 
 // ============================================================================
@@ -1389,8 +1403,12 @@ async function resolveImdbToDetail(type, imdbId, seasonNum = null) {
     if (detail.imdbId && detail.imdbId.toLowerCase() === imdbId.toLowerCase()) {
       return detail;
     }
-    if (!detail.imdbId && normalizeForMatch(detail.title.replace(/\s*\(\d{4}\).*$/, '')) === normTarget &&
-        (!targetYear || String(detail.year) === targetYear) && detail.isSeries === (type === 'series')) {
+    if (
+      !detail.imdbId &&
+      normalizeForMatch(detail.title.replace(/\s*\(\d{4}\).*$/, '')) === normTarget &&
+      (!targetYear || String(detail.year) === targetYear) &&
+      detail.isSeries === (type === 'series')
+    ) {
       fallbackDetail ||= detail;
     }
   }
@@ -1399,24 +1417,23 @@ async function resolveImdbToDetail(type, imdbId, seasonNum = null) {
 }
 
 // ============================================================================
-// 9. Public Addon Handlers (Catalog, Meta, Stream)
+// 9. Public Addon Handlers (Catalog, Meta, Stream, StreamContext)
 // ============================================================================
-// Nuvio sends an item offset, while the source accepts page numbers. Source
-// pages have different sizes (Vega currently returns 18, Rog 20), so count
-// actual results instead of assuming a fixed page size.
 const catalogCache = new Map();
 
 async function cachedCatalogPage(key, loader) {
   const cached = catalogCache.get(key);
   if (cached && Date.now() - cached.ts < CACHE_TTL_MS) return cached.promise;
   const entry = { ts: Date.now(), promise: null };
-  entry.promise = loader().then((items) => {
-    if (!items.length) catalogCache.delete(key);
-    return items;
-  }).catch((err) => {
-    catalogCache.delete(key);
-    throw err;
-  });
+  entry.promise = loader()
+    .then((items) => {
+      if (!items.length) catalogCache.delete(key);
+      return items;
+    })
+    .catch((err) => {
+      catalogCache.delete(key);
+      throw err;
+    });
   catalogCache.set(key, entry);
   if (catalogCache.size > 200) catalogCache.delete(catalogCache.keys().next().value);
   return entry.promise;
@@ -1446,22 +1463,26 @@ async function getCatalog(type, id, extra = {}) {
 
   if (extra.search && extra.search.trim()) {
     const query = extra.search.trim();
-    const merged = await catalogAtOffset(skip, (page) => cachedCatalogPage(
-      JSON.stringify(['search', VEGA.base, ROG.base, query, page]),
-      async () => {
-        const results = await Promise.all(ALL_SITES.map((site) => tsSearch(site, query, page)));
-        return [...new Map(results.flat().map((item) => [item.id, item])).values()];
-      }
-    ));
+    const merged = await catalogAtOffset(skip, (page) =>
+      cachedCatalogPage(
+        JSON.stringify(['search', VEGA.base, ROG.base, query, page]),
+        async () => {
+          const results = await Promise.all(ALL_SITES.map((site) => tsSearch(site, query, page)));
+          return [...new Map(results.flat().map((item) => [item.id, item])).values()];
+        }
+      )
+    );
     return { metas: merged.map(({ _url, _rawTitle, ...meta }) => meta) };
   }
 
   const site = ALL_SITES.find((s) => s.id === row.siteId);
   if (!site) return { metas: [] };
 
-  const cards = await catalogAtOffset(skip, (page) => cachedCatalogPage(
-    JSON.stringify([site.base, row.path, page]), () => catalogPage(site, row.path, page)
-  ));
+  const cards = await catalogAtOffset(skip, (page) =>
+    cachedCatalogPage(JSON.stringify([site.base, row.path, page]), () =>
+      catalogPage(site, row.path, page)
+    )
+  );
 
   return {
     metas: cards.map(({ _url, _rawTitle, ...meta }) => meta),
@@ -1502,9 +1523,10 @@ async function getMeta(type, id) {
       if (!season.groups.length) return;
       const probeUrl = season.groups.flatMap((g) => g.links.map((l) => l.href))[0];
       const probe = probeUrl ? await fetchDrivePage(probeUrl) : null;
-      const epNums = probe && probe.episodes.size > 0
-        ? [...probe.episodes.keys()].sort((a, b) => a - b)
-        : [];
+      const epNums =
+        probe && probe.episodes.size > 0
+          ? [...probe.episodes.keys()].sort((a, b) => a - b)
+          : [];
 
       if (!epNums.length) {
         videos.push({
@@ -1577,9 +1599,23 @@ async function getStreams(type, id) {
   return { streams };
 }
 
+// Multi-server aggregator (HDHub4u & future providers) ke liye metadata context
+async function getStreamContext(id) {
+  const decoded = decodeVegaId(id);
+  if (!decoded) return null;
+  const detail = await fetchDetailByUrl(decoded.url);
+  if (!detail) return null;
+  const cleanName = detail.title.replace(/\s*\(\d{4}\).*$/, '').trim();
+  return {
+    title: cleanName || detail.title,
+    year: detail.year ? String(detail.year) : null,
+    imdbId: detail.imdbId || null,
+  };
+}
+
 module.exports = {
   getCatalog,
   getMeta,
   getStreams,
+  getStreamContext,
 };
-
