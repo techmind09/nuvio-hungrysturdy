@@ -1,5 +1,5 @@
-const { manifest } = require('../manifest');
-const { getCatalog, getMeta, getStreams } = require('../provider');
+const { manifest } = require('../manifest.js');
+const { getCatalog, getMeta, getStreams } = require('../provider/vegamovies');
 
 function sendJson(res, status, data, cacheSeconds = 300) {
   res.statusCode = status;
@@ -19,7 +19,7 @@ function sendJson(res, status, data, cacheSeconds = 300) {
 }
 
 function parseExtra(extraStr) {
-  const out = {};
+  const out = Object.create(null);
   if (!extraStr) return out;
   for (const part of extraStr.split('&')) {
     const idx = part.indexOf('=');
@@ -39,6 +39,10 @@ module.exports = async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     return res.end();
   }
+  if (req.method !== 'GET') {
+    res.setHeader('Allow', 'GET, OPTIONS');
+    return sendJson(res, 405, { error: 'Method Not Allowed' }, 0);
+  }
 
   try {
     const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -47,7 +51,7 @@ module.exports = async function handler(req, res) {
     // Health check / Root
     if (pathname === '/' || pathname === '') {
       const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:7000';
-      const proto = req.headers['x-forwarded-proto'] || 'https';
+      const proto = req.headers['x-forwarded-proto'] || (req.socket?.encrypted ? 'https' : 'http');
       return sendJson(
         res,
         200,
@@ -73,6 +77,12 @@ module.exports = async function handler(req, res) {
       const type = decodeURIComponent(catalogMatch[1]);
       const id = decodeURIComponent(catalogMatch[2]);
       const extra = parseExtra(catalogMatch[3] || '');
+      for (const key of ['search', 'skip']) {
+        if (!(key in extra) && urlObj.searchParams.has(key)) extra[key] = urlObj.searchParams.get(key);
+      }
+      if (extra.skip !== undefined && (!/^\d+$/.test(extra.skip) || !Number.isSafeInteger(Number(extra.skip)) || Number(extra.skip) > 10000)) {
+        return sendJson(res, 400, { error: 'skip must be an integer between 0 and 10000' }, 0);
+      }
       const result = await getCatalog(type, id, extra);
       return sendJson(res, 200, result, extra.search ? 120 : 600);
     }
@@ -97,7 +107,9 @@ module.exports = async function handler(req, res) {
 
     return sendJson(res, 404, { error: 'Not Found', path: pathname }, 0);
   } catch (err) {
+    if (err instanceof URIError) return sendJson(res, 400, { error: 'Invalid URL encoding' }, 0);
     console.error('[VegaMovies Addon Error]', err);
     return sendJson(res, 500, { error: 'Internal Server Error', message: err.message }, 0);
   }
 };
+
