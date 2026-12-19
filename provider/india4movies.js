@@ -1,10 +1,11 @@
 const cheerio = require('cheerio');
+const { getSearchVariants, scoreCandidate, resolveHubCloud } = require('./matcher');
 
 const MAIN_URL = 'https://go4.india4movies.click';
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 11000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -36,14 +37,6 @@ function extractQuality(text) {
   return 0;
 }
 
-function normalize(str) {
-  return String(str || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 function pushStream(out, seen, serverName, url, referer, quality, extraLabel = '') {
   if (!url || !url.startsWith('http') || seen.has(url)) return;
   seen.add(url);
@@ -61,7 +54,7 @@ function pushStream(out, seen, serverName, url, referer, quality, extraLabel = '
 
 async function extractDlInstant(url, referer, out, seen, label = '') {
   try {
-    const res = await fetchWithTimeout(url, { headers: headers(referer), redirect: 'follow' }, 10000);
+    const res = await fetchWithTimeout(url, { headers: headers(referer), redirect: 'follow' }, 9000);
     if (!res.ok) return;
     const html = await res.text();
     const finalUrl = res.url || url;
@@ -72,7 +65,7 @@ async function extractDlInstant(url, referer, out, seen, label = '') {
     const apiPath = (/"api"\s*:\s*"([^"]+)"/.exec(html) || [])[1] || '/api.php';
     const apiUrl = `${baseHost}${apiPath}?a=prepare&t=${tMatch[1]}`;
 
-    const apiRes = await fetchWithTimeout(apiUrl, { headers: headers(finalUrl) }, 10000);
+    const apiRes = await fetchWithTimeout(apiUrl, { headers: headers(finalUrl) }, 9000);
     if (!apiRes.ok) return;
     const apiText = await apiRes.text();
 
@@ -100,7 +93,7 @@ async function extractDlInstant(url, referer, out, seen, label = '') {
 
 async function extractWatch(watchUrl, fallbackQuality, out, seen, label = '') {
   try {
-    const res = await fetchWithTimeout(watchUrl, { headers: headers(watchUrl) }, 10000);
+    const res = await fetchWithTimeout(watchUrl, { headers: headers(watchUrl) }, 9000);
     if (!res.ok) return;
     const html = await res.text();
     const title = (/<title>(.*?)<\/title>/i.exec(html) || [])[1] || '';
@@ -124,7 +117,7 @@ async function extractMultiCloud(viewUrl, label, out, seen, depth = 0) {
   }
 
   try {
-    const res = await fetchWithTimeout(viewUrl, { headers: headers(`${MAIN_URL}/`) }, 10000);
+    const res = await fetchWithTimeout(viewUrl, { headers: headers(`${MAIN_URL}/`) }, 9000);
     if (!res.ok) return;
     const $ = cheerio.load(await res.text());
     const fileName = $('div.file-icon-name').first().text().trim();
@@ -137,20 +130,39 @@ async function extractMultiCloud(viewUrl, label, out, seen, depth = 0) {
     });
 
     await Promise.all(
-      btns.slice(0, 6).map((href) => {
+      btns.slice(0, 6).map(async (href) => {
         const hLow = href.toLowerCase();
         if (hLow.includes('/watch/')) return extractWatch(href, quality, out, seen, label);
         if (hLow.includes('multidownload.')) {
           pushStream(out, seen, 'Turbo R2', href, viewUrl, quality, label);
-          return Promise.resolve();
+          return;
         }
         if (hLow.includes('reqinstant.') || hLow.includes('dlinstant.')) {
           return extractDlInstant(href, viewUrl, out, seen, label);
         }
+        if (hLow.includes('hubcloud')) {
+          const hc = await resolveHubCloud(href, viewUrl);
+          for (const s of hc) pushStream(out, seen, `HubCloud ${s.name}`, s.url, viewUrl, quality, label);
+          return;
+        }
+        if (hLow.includes('pixeldrain')) {
+          const id = href.split('?')[0].replace(/\/+$/, '').split('/').pop();
+          if (id) {
+            pushStream(
+              out,
+              seen,
+              'PixelDrain',
+              `${new URL(href).origin}/api/file/${id}`,
+              viewUrl,
+              quality,
+              label
+            );
+          }
+          return;
+        }
         if (hLow.includes('multicloudlinks.com/view/') && href !== viewUrl) {
           return extractMultiCloud(href, label, out, seen, depth + 1);
         }
-        return Promise.resolve();
       })
     );
   } catch {
@@ -158,25 +170,23 @@ async function extractMultiCloud(viewUrl, label, out, seen, depth = 0) {
   }
 }
 
-async function searchIndia4(query) {
-  const pathEnc = encodeURIComponent(query).replace(/%20/g, '%20');
+async function searchOnce(query) {
   const urls = [
-    `${MAIN_URL}/search/${pathEnc}/`,
     `${MAIN_URL}/?s=${encodeURIComponent(query)}`,
+    `${MAIN_URL}/search/${encodeURIComponent(query)}/`,
   ];
 
   for (const url of urls) {
     try {
-      const res = await fetchWithTimeout(url, { headers: headers() }, 9000);
+      const res = await fetchWithTimeout(url, { headers: headers() }, 8500);
       if (!res.ok) continue;
       const $ = cheerio.load(await res.text());
       const items = [];
       $('div.posts-wrapper article, article.post').each((_, el) => {
         const art = $(el);
-        const linkEl =
-          art.find('h2.blog-entry-title a').first().length
-            ? art.find('h2.blog-entry-title a').first()
-            : art.find('div.nv-post-thumbnail-wrap a').first();
+        const linkEl = art.find('h2.blog-entry-title a').first().length
+          ? art.find('h2.blog-entry-title a').first()
+          : art.find('div.nv-post-thumbnail-wrap a').first();
         const href = linkEl.attr('href');
         const fullTitle = linkEl.text().trim() || (linkEl.attr('aria-label') || '').trim();
         if (!href || !fullTitle) return;
@@ -184,52 +194,24 @@ async function searchIndia4(query) {
         const isSeries =
           /category-web-series|category-tv-show|category-webtv|movie_type-tv-series/i.test(classes) ||
           /season|\[ep\s*\d+/i.test(fullTitle);
-        items.push({
-          rawTitle: fullTitle,
-          cleanTitle: fullTitle.split('(')[0].trim() || fullTitle,
-          url: fixUrl(href),
-          isSeries,
-        });
+        items.push({ rawTitle: fullTitle, url: fixUrl(href), isSeries });
       });
       if (items.length) return items;
     } catch {
-      // try fallback
+      // try next url
     }
   }
   return [];
 }
 
-async function getStreamsForTitle({ type, title, year, season = null, episode = null }) {
-  if (!title) return [];
-  const candidates = await searchIndia4(title);
-  if (!candidates.length) return [];
-
-  const normTarget = normalize(title);
-  const scored = candidates
-    .map((c) => {
-      let score = 0;
-      const normCand = normalize(c.cleanTitle);
-      if (normCand === normTarget) score += 100;
-      else if (normCand.includes(normTarget) || normTarget.includes(normCand)) score += 60;
-      if (year && c.rawTitle.includes(String(year))) score += 30;
-      if ((type === 'series') === c.isSeries) score += 20;
-      if (season && new RegExp(`season\\s*0*${season}\\b|\\bS0*${season}\\b`, 'i').test(c.rawTitle)) {
-        score += 25;
-      }
-      return { c, score };
-    })
-    .sort((a, b) => b.score - a.score);
-
-  const match = scored[0] && scored[0].score >= 55 ? scored[0].c : null;
-  if (!match) return [];
-
+async function processPost(match, { type, episode }, out, seen) {
   let html = '';
   try {
-    const res = await fetchWithTimeout(match.url, { headers: headers() }, 10000);
-    if (!res.ok) return [];
+    const res = await fetchWithTimeout(match.url, { headers: headers() }, 9000);
+    if (!res.ok) return;
     html = await res.text();
   } catch {
-    return [];
+    return;
   }
 
   const $ = cheerio.load(html);
@@ -241,23 +223,22 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
     if (!href || href === '#' || /encoding process/i.test(label)) return;
     buttons.push({ url: fixUrl(href, match.url), label });
   });
-  if (!buttons.length) return [];
+  if (!buttons.length) return;
 
   let targetLinks = buttons;
 
   if (type === 'series') {
     const targetEp = Number(episode || 1);
     const epTargets = [];
-
     const viewButtons = buttons.filter((b) => /multicloudlinks\.com\/view\//i.test(b.url));
+
     await Promise.all(
       viewButtons.slice(0, 4).map(async (btn) => {
         try {
-          const r = await fetchWithTimeout(btn.url, { headers: headers(match.url) }, 9000);
+          const r = await fetchWithTimeout(btn.url, { headers: headers(match.url) }, 8500);
           if (!r.ok) return;
           const $v = cheerio.load(await r.text());
 
-          // Format 1: directory list
           const dirItems = $v('div.directory-list a.dir-item');
           if (dirItems.length) {
             dirItems.each((idx, item) => {
@@ -274,7 +255,6 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
             return;
           }
 
-          // Format 2: premium buttons
           $v('a.premium-btn').each((idx, aEl) => {
             const a = $v(aEl);
             const epHref = (a.attr('href') || '').trim();
@@ -293,7 +273,6 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
       })
     );
 
-    // Format 3: direct episode buttons on post
     if (!epTargets.length) {
       for (const btn of buttons) {
         const m = /(?:Episode|Ep)[\s._-]*(\d+)/i.exec(btn.label);
@@ -304,23 +283,52 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
     targetLinks = epTargets;
   }
 
-  if (!targetLinks.length) return [];
-
-  const out = [];
-  const seen = new Set();
-
   await Promise.all(
     targetLinks.slice(0, 5).map(({ url, label }) => {
-      if (/multicloudlinks\.com/i.test(url)) {
-        return extractMultiCloud(url, label, out, seen);
-      }
+      if (/multicloudlinks\.com/i.test(url)) return extractMultiCloud(url, label, out, seen);
       if (/dlinstant\.xyz|reqinstant\./i.test(url)) {
         return extractDlInstant(url, match.url, out, seen, label);
       }
       return Promise.resolve();
     })
   );
+}
 
+async function getStreamsForTitle({ type, title, year, season = null, episode = null }) {
+  if (!title) return [];
+  const variants = getSearchVariants(title);
+  const allFound = new Map();
+
+  for (const q of variants) {
+    const items = await searchOnce(q);
+    for (const it of items) {
+      if (!allFound.has(it.url)) allFound.set(it.url, it);
+    }
+    if (allFound.size > 0) break;
+  }
+
+  const candidates = [...allFound.values()];
+  if (!candidates.length) return [];
+
+  const matched = candidates
+    .map((c) => ({
+      c,
+      score: scoreCandidate(c.rawTitle, title, {
+        targetYear: year,
+        targetType: type,
+        candIsSeries: c.isSeries,
+        targetSeason: season,
+      }),
+    }))
+    .filter((x) => x.score >= 60)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 2);
+
+  if (!matched.length) return [];
+
+  const out = [];
+  const seen = new Set();
+  await Promise.all(matched.map(({ c }) => processPost(c, { type, episode }, out, seen)));
   return out;
 }
 
@@ -328,3 +336,4 @@ module.exports = {
   name: 'India4Movies',
   getStreamsForTitle,
 };
+
