@@ -1,6 +1,19 @@
 # VegaMovies for Nuvio / Stremio
 
-VegaMovies and RogMovies addon with all **43 categories** from the [Cloudstream VegaMovies provider](https://github.com/KSHITIJ8473/raghav/tree/master/VegaMovies/src/main/kotlin/com/vegamovies).
+VegaMovies and RogMovies addon with all **43 categories** from the [Cloudstream MovieFox provider](https://raw.githubusercontent.com/techmind09/hungrysturdy/refs/heads/main/repo.json).
+
+## Nuvio
+
+The repository also includes a separate MovieFox scraper for Nuvio.
+
+1. Open **Nuvio → Settings → Media → Plugins**.
+2. Enable plugin providers and add the repository URL.
+3. Install the repository and enable MovieFox.
+
+```text
+https://hungrysturdy-vegamovies.vercel.app/manifest.json
+
+```
 
 ## Install in Nuvio
 
