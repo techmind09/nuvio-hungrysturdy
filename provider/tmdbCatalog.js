@@ -3,11 +3,23 @@ const TMDB_BASE = 'https://api.themoviedb.org/3';
 const POSTER_BASE = 'https://image.tmdb.org/t/p/w500';
 const BACKDROP_BASE = 'https://image.tmdb.org/t/p/w1280';
 
+// Exclude Animation (16), Documentary (99), Kids (10762), News (10763), Reality (10764), Soap (10766), Talk (10767)
+const SCRIPTED_TV_EXCLUDE = '16,99,10762,10763,10764,10766,10767';
+const SCRIPTED_TV_EXCLUDE_SET = new Set([16, 99, 10762, 10763, 10764, 10766, 10767]);
+
 const detailCache = new Map();
+const trendingIdCache = {
+  movie: { ids: new Set(), ts: 0 },
+  series: { ids: new Set(), ts: 0 },
+};
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
 function todayIsoDate() {
   return new Date().toISOString().slice(0, 10);
+}
+
+function tomorrowIsoDate() {
+  return new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 async function fetchJson(url, timeoutMs = 10000) {
@@ -25,7 +37,6 @@ async function fetchJson(url, timeoutMs = 10000) {
 }
 
 function parseTmdbId(rawId) {
-  // Format: tmdb:movie:12345  OR  tmdb:series:12345[:season:episode]
   const parts = String(rawId || '').split(':');
   if (parts[0] !== 'tmdb' || parts.length < 3) return null;
   const mediaType = parts[1] === 'series' ? 'series' : 'movie';
@@ -62,60 +73,90 @@ function toMetaCard(item, type) {
     releaseInfo: year,
     imdbRating: rating,
     description: item.overview || undefined,
+    _tmdbId: item.id,
     _popularity: item.popularity || 0,
   };
 }
 
+function isCleanScriptedTv(item) {
+  const genres = Array.isArray(item.genre_ids) ? item.genre_ids : [];
+  if (genres.some((g) => SCRIPTED_TV_EXCLUDE_SET.has(g))) return false;
+  const air = item.first_air_date || '';
+  if (air && air < '2016-01-01') return false;
+  return true;
+}
+
+// Trending IDs ko cache karo taaki Hollywood, OTT aur Genre rows me same posters repeat na hon
+async function getTrendingIds(type) {
+  const bucket = type === 'series' ? trendingIdCache.series : trendingIdCache.movie;
+  if (bucket.ids.size > 0 && Date.now() - bucket.ts < CACHE_TTL_MS) {
+    return bucket.ids;
+  }
+  const ep = type === 'series' ? 'tv' : 'movie';
+  const data = await fetchJson(`${TMDB_BASE}/trending/${ep}/week?api_key=${TMDB_API_KEY}&page=1`, 7000);
+  const ids = new Set();
+  for (const item of (data && data.results) || []) {
+    if (item && item.id) {
+      if (type === 'series' && !isCleanScriptedTv(item)) continue;
+      ids.add(item.id);
+    }
+  }
+  if (ids.size > 0) {
+    bucket.ids = ids;
+    bucket.ts = Date.now();
+  }
+  return ids;
+}
+
 function buildEndpoint(tmdbKey, page) {
   const today = todayIsoDate();
-  const mvRel = `&primary_release_date.lte=${today}&vote_count.gte=15`;
-  const tvRel = `&first_air_date.lte=${today}&vote_count.gte=10`;
+  const tomorrow = tomorrowIsoDate();
 
   switch (tmdbKey) {
+    // Movies
     case 'trending_movies':
       return `${TMDB_BASE}/trending/movie/week?api_key=${TMDB_API_KEY}&page=${page}`;
-    case 'cinema_spotlight':
-      return `${TMDB_BASE}/movie/now_playing?api_key=${TMDB_API_KEY}&region=IN&page=${page}`;
     case 'upcoming_soon':
-      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&primary_release_date.gte=${today}&sort_by=popularity.desc&page=${page}`;
+      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&primary_release_date.gte=${tomorrow}&with_original_language=en|hi|te|ta&without_genres=99&sort_by=popularity.desc&page=${page}`;
     case 'bollywood_hits':
-      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_original_language=hi&primary_release_date.lte=${today}&vote_count.gte=12&sort_by=popularity.desc&page=${page}`;
+      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_original_language=hi&primary_release_date.gte=2022-01-01&primary_release_date.lte=${today}&vote_count.gte=12&without_genres=16,99&sort_by=popularity.desc&page=${page}`;
     case 'hollywood_picks':
-      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_original_language=en&without_genres=16,27,10749${mvRel}&sort_by=popularity.desc&page=${page}`;
-    case 'top_series':
-      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&without_genres=16&without_original_language=ko,zh${tvRel}&sort_by=popularity.desc&page=${page}`;
+      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_original_language=en&primary_release_date.gte=2023-01-01&primary_release_date.lte=${today}&vote_count.gte=250&without_genres=16,99&sort_by=popularity.desc&page=${page}`;
+
+    // Curated Modern Movie Collections (mutually exclusive genres, 2019+)
+    case 'action_scifi':
+      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=28|878&without_genres=16,99,27,10749,9648&primary_release_date.gte=2019-01-01&primary_release_date.lte=${today}&vote_count.gte=600&sort_by=vote_average.desc&page=${page}`;
+    case 'thriller_mystery':
+      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=53,9648&without_genres=16,99,27,28,878,10749&primary_release_date.gte=2019-01-01&primary_release_date.lte=${today}&vote_count.gte=300&sort_by=vote_average.desc&page=${page}`;
+    case 'horror':
+      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=27&without_genres=16,99,28,878,10749,35&primary_release_date.gte=2020-01-01&primary_release_date.lte=${today}&vote_count.gte=200&sort_by=popularity.desc&page=${page}`;
+    case 'romance':
+      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=10749&without_genres=16,99,27,28,878,53&primary_release_date.gte=2020-01-01&primary_release_date.lte=${today}&vote_count.gte=200&sort_by=vote_average.desc&page=${page}`;
+
+    // Series & Pure OTT Originals
+    case 'trending_tv':
+      return `${TMDB_BASE}/trending/tv/week?api_key=${TMDB_API_KEY}&page=${page}`;
+    case 'indian_ott':
+      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_origin_country=IN&with_original_language=hi|ta|te|ml&first_air_date.gte=2019-01-01&first_air_date.lte=${today}&vote_count.gte=20&without_genres=${SCRIPTED_TV_EXCLUDE}&sort_by=vote_average.desc&page=${page}`;
     case 'ott_netflix':
-      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_networks=213&without_genres=16${tvRel}&sort_by=popularity.desc&page=${page}`;
+      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_networks=213&first_air_date.gte=2020-01-01&first_air_date.lte=${today}&vote_count.gte=100&without_genres=${SCRIPTED_TV_EXCLUDE}&sort_by=popularity.desc&page=${page}`;
     case 'ott_prime':
-      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_networks=1024&without_genres=16${tvRel}&sort_by=popularity.desc&page=${page}`;
+      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_networks=1024&first_air_date.gte=2020-01-01&first_air_date.lte=${today}&vote_count.gte=50&without_genres=${SCRIPTED_TV_EXCLUDE}&sort_by=popularity.desc&page=${page}`;
     case 'ott_hotstar':
-      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_networks=3919|189|447|2739&without_genres=16&sort_by=popularity.desc&page=${page}`;
-    case 'ott_zee5':
-      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_networks=2590|1112&without_genres=16&sort_by=popularity.desc&page=${page}`;
-    case 'ott_sonyliv':
-      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_networks=2646|165|1019&without_genres=16&sort_by=popularity.desc&page=${page}`;
-    case 'ott_indian_other':
-      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_networks=3385|2964|2890|4286|1536&without_genres=16&sort_by=popularity.desc&page=${page}`;
+      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_networks=3919|2739&first_air_date.gte=2021-01-01&first_air_date.lte=${today}&vote_count.gte=25&without_genres=${SCRIPTED_TV_EXCLUDE}&sort_by=popularity.desc&page=${page}`;
+    case 'ott_appletv':
+      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_networks=2552&first_air_date.gte=2020-01-01&first_air_date.lte=${today}&vote_count.gte=50&without_genres=${SCRIPTED_TV_EXCLUDE}&sort_by=popularity.desc&page=${page}`;
+    case 'ott_zee5_sony':
+      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_networks=2590|2646&with_origin_country=IN&first_air_date.gte=2020-01-01&first_air_date.lte=${today}&vote_count.gte=5&without_genres=${SCRIPTED_TV_EXCLUDE}&sort_by=popularity.desc&page=${page}`;
+
+    // Modern Anime, K-Drama & C-Drama (Zero Kids/Variety Shows)
     case 'anime':
-      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_genres=16&with_original_language=ja${tvRel}&sort_by=popularity.desc&page=${page}`;
+      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_genres=16&with_original_language=ja&without_genres=10762,10763,10764,10767&first_air_date.gte=2018-01-01&first_air_date.lte=${today}&vote_count.gte=150&sort_by=popularity.desc&page=${page}`;
     case 'kdrama':
-      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_original_language=ko&without_genres=16${tvRel}&sort_by=popularity.desc&page=${page}`;
+      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_original_language=ko&with_genres=18&without_genres=${SCRIPTED_TV_EXCLUDE}&first_air_date.gte=2021-01-01&first_air_date.lte=${today}&vote_count.gte=30&sort_by=popularity.desc&page=${page}`;
     case 'cdrama':
-      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_original_language=zh&without_genres=16${tvRel}&sort_by=popularity.desc&page=${page}`;
-    case 'asian_dramas':
-      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_original_language=ko|zh|tr&without_genres=16${tvRel}&sort_by=popularity.desc&page=${page}`;
-    case 'genre_superhero':
-      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=28,878,12${mvRel}&sort_by=popularity.desc&page=${page}`;
-    case 'genre_action':
-      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=28,80&without_genres=16,27,10749,878${mvRel}&sort_by=popularity.desc&page=${page}`;
-    case 'genre_scifi':
-      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=878,14&without_genres=16,27${mvRel}&sort_by=popularity.desc&page=${page}`;
-    case 'genre_mindbending':
-      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=9648,53,878${mvRel}&sort_by=popularity.desc&page=${page}`;
-    case 'genre_horror':
-      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=27,9648&without_genres=16,35,10749${mvRel}&sort_by=popularity.desc&page=${page}`;
-    case 'genre_romance':
-      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=10749&without_genres=16,27,28${mvRel}&sort_by=popularity.desc&page=${page}`;
+      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_original_language=zh&with_genres=18&without_genres=${SCRIPTED_TV_EXCLUDE}&first_air_date.gte=2021-01-01&first_air_date.lte=${today}&vote_count.gte=15&sort_by=popularity.desc&page=${page}`;
+
     default:
       return `${TMDB_BASE}/trending/movie/week?api_key=${TMDB_API_KEY}&page=${page}`;
   }
@@ -124,15 +165,17 @@ function buildEndpoint(tmdbKey, page) {
 async function getCatalog(row, extra = {}) {
   const skip = Number(extra.skip || 0);
   const page = Math.floor(skip / 20) + 1;
+  const isTrendingRow = row.tmdbKey === 'trending_movies' || row.tmdbKey === 'trending_tv';
+  const excludeIds = !isTrendingRow && page === 1 ? await getTrendingIds(row.type) : new Set();
 
-  // Multi-language South Indian Cinema (Telugu, Tamil, Malayalam, Kannada)
+  // Multi-language South Indian Cinema (Telugu, Tamil, Malayalam, Kannada — 2022+ hits)
   if (row.tmdbKey === 'south_cinema') {
     const today = todayIsoDate();
     const langs = ['te', 'ta', 'ml', 'kn'];
     const pages = await Promise.all(
       langs.map((l) =>
         fetchJson(
-          `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_original_language=${l}&primary_release_date.lte=${today}&vote_count.gte=8&without_genres=16&sort_by=popularity.desc&page=${page}`
+          `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_original_language=${l}&primary_release_date.gte=2022-01-01&primary_release_date.lte=${today}&vote_count.gte=20&without_genres=16,99&sort_by=popularity.desc&page=${page}`
         )
       )
     );
@@ -140,6 +183,7 @@ async function getCatalog(row, extra = {}) {
     const cards = [];
     for (const p of pages) {
       for (const item of (p && p.results) || []) {
+        if (!item || !item.id || excludeIds.has(item.id)) continue;
         const card = toMetaCard(item, 'movie');
         if (card && !seen.has(card.id)) {
           seen.add(card.id);
@@ -148,22 +192,42 @@ async function getCatalog(row, extra = {}) {
       }
     }
     cards.sort((a, b) => b._popularity - a._popularity);
-    return { metas: cards.slice(0, 20).map(({ _popularity, ...m }) => m) };
+    return { metas: cards.slice(0, 20).map(({ _popularity, _tmdbId, ...m }) => m) };
   }
 
-  const endpoint = buildEndpoint(row.tmdbKey, page);
-  const data = await fetchJson(endpoint);
   const seen = new Set();
   const metas = [];
-  for (const item of (data && data.results) || []) {
-    const card = toMetaCard(item, row.type);
-    if (card && !seen.has(card.id)) {
-      seen.add(card.id);
-      const { _popularity, ...clean } = card;
-      metas.push(clean);
+
+  async function collectPage(pNum) {
+    const data = await fetchJson(buildEndpoint(row.tmdbKey, pNum));
+    for (const item of (data && data.results) || []) {
+      if (!item || !item.id) continue;
+      if (row.tmdbKey === 'trending_tv' && !isCleanScriptedTv(item)) continue;
+      if (excludeIds.has(item.id)) continue;
+      const card = toMetaCard(item, row.type);
+      if (card && !seen.has(card.id)) {
+        seen.add(card.id);
+        const { _popularity, _tmdbId, ...clean } = card;
+        metas.push(clean);
+      }
+      if (metas.length >= 20) break;
     }
   }
-  return { metas };
+
+  await collectPage(page);
+  // Agar filter/dedup ke baad items kam bache toh next page se top-up kar lo
+  if (metas.length < 16 && page === 1) {
+    await collectPage(2);
+  }
+
+  // Warm trending cache when trending row itself is requested
+  if (isTrendingRow && page === 1 && metas.length > 0) {
+    const bucket = row.type === 'series' ? trendingIdCache.series : trendingIdCache.movie;
+    bucket.ids = new Set(metas.map((m) => Number(m.id.split(':')[2])).filter(Boolean));
+    bucket.ts = Date.now();
+  }
+
+  return { metas: metas.slice(0, 20) };
 }
 
 async function fetchTmdbDetail(mediaType, tmdbId) {
@@ -284,3 +348,4 @@ module.exports = {
   getMeta,
   getStreamContext,
 };
+
