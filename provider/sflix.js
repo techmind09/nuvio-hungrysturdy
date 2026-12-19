@@ -1,5 +1,5 @@
 const cheerio = require('cheerio');
-const { getSearchVariants, scoreCandidate } = require('./matcher');
+const { getSearchVariants, scoreCandidate, isJunkVideoTitle } = require('./matcher');
 
 const WEB_UA =
   'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36';
@@ -84,6 +84,7 @@ async function searchAoneroom(keyword, wantType, token) {
         const st = Number(it.subjectType || 0);
         // Music/short clips (subjectType 3,4,5,6...) ko reject karo
         if (st && st !== wantType) return false;
+        if (isJunkVideoTitle(it.title || it.name, keyword)) return false;
         // Movies ke liye 30 min se chhote clips/music ko reject karo
         const dur = Number(it.duration || 0);
         if (wantType === 1 && dur > 0 && dur < 1800) return false;
@@ -138,6 +139,7 @@ async function searchSflixHtml(keyword, wantType) {
             const duration = typeof obj.duration === 'number' ? Number(arr[obj.duration]) : 0;
             if (subjectType && subjectType !== wantType) continue;
             if (wantType === 1 && duration > 0 && duration < 1800) continue;
+            if (isJunkVideoTitle(title, keyword)) continue;
             const year =
               typeof obj.releaseDate === 'number'
                 ? String(arr[obj.releaseDate] || '').slice(0, 4)
@@ -311,6 +313,8 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
         let hit = false;
         for (const item of arr) {
           if (!item || item.vipLocked) continue;
+          const itemLabel = item.title || item.name || item.fileName || item.label || '';
+          if (isJunkVideoTitle(itemLabel, title) || isJunkVideoTitle(subj.title, title)) continue;
           const streamUrl = typeof item.url === 'string' ? item.url.trim() : '';
           if (!streamUrl.startsWith('http') || seenUrls.has(streamUrl)) continue;
           seenUrls.add(streamUrl);
