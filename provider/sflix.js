@@ -37,7 +37,7 @@ async function getAoneroomToken() {
     const res = await fetchWithTimeout(
       `${AONE_BASE}/wefeed-h5api-bff/app/get-latest-app-pkgs?app_name=moviebox`,
       { headers: { 'User-Agent': WEB_UA } },
-      7000
+      6000
     );
     const xUser = res.headers.get('x-user');
     if (xUser) {
@@ -70,7 +70,7 @@ async function searchAoneroom(keyword, wantType, token) {
           'x-vip-restrict': '0',
           'x-no-high-risk-restrict': '0',
         },
-        body: JSON.stringify({ keyword, page: 1, perPage: 15, subjectType: wantType }),
+        body: JSON.stringify({ keyword, page: 1, perPage: 20, subjectType: wantType }),
       },
       8000
     );
@@ -79,6 +79,16 @@ async function searchAoneroom(keyword, wantType, token) {
     const data = (root && root.data && (root.data.data || root.data)) || {};
     const items = Array.isArray(data.items) ? data.items : [];
     return items
+      .filter((it) => {
+        if (!it) return false;
+        const st = Number(it.subjectType || 0);
+        // Music/short clips (subjectType 3,4,5,6...) ko reject karo
+        if (st && st !== wantType) return false;
+        // Movies ke liye 30 min se chhote clips/music ko reject karo
+        const dur = Number(it.duration || 0);
+        if (wantType === 1 && dur > 0 && dur < 1800) return false;
+        return true;
+      })
       .map((it) => ({
         title: String(it.title || it.name || '').trim(),
         detailPath: String(it.detailPath || '').trim(),
@@ -86,6 +96,7 @@ async function searchAoneroom(keyword, wantType, token) {
         subjectType: Number(it.subjectType || wantType),
         year: String(it.releaseDate || '').slice(0, 4),
         lanName: String(it.lanName || '').trim(),
+        hasImdb: Boolean(it.imdbRatingValue && Number(it.imdbRatingValue) > 0),
       }))
       .filter((x) => x.title && x.subjectId);
   } catch {
@@ -93,7 +104,7 @@ async function searchAoneroom(keyword, wantType, token) {
   }
 }
 
-async function searchSflixHtml(keyword) {
+async function searchSflixHtml(keyword, wantType) {
   try {
     const res = await fetchWithTimeout(
       `${MAIN_URL}/search-result?keyword=${encodeURIComponent(keyword)}`,
@@ -104,7 +115,7 @@ async function searchSflixHtml(keyword) {
           Cookie: USER_COOKIES,
         },
       },
-      9000
+      8500
     );
     if (!res.ok) return [];
     const html = await res.text();
@@ -123,15 +134,28 @@ async function searchSflixHtml(keyword) {
             const subjectId =
               typeof obj.subjectId === 'number' ? String(arr[obj.subjectId] || '') : '';
             const subjectType =
-              typeof obj.subjectType === 'number' ? Number(arr[obj.subjectType]) : 1;
+              typeof obj.subjectType === 'number' ? Number(arr[obj.subjectType]) : 0;
+            const duration = typeof obj.duration === 'number' ? Number(arr[obj.duration]) : 0;
+            if (subjectType && subjectType !== wantType) continue;
+            if (wantType === 1 && duration > 0 && duration < 1800) continue;
             const year =
               typeof obj.releaseDate === 'number'
                 ? String(arr[obj.releaseDate] || '').slice(0, 4)
                 : '';
             const lanName =
               typeof obj.lanName === 'number' ? String(arr[obj.lanName] || '') : '';
+            const imdbVal =
+              typeof obj.imdbRatingValue === 'number' ? Number(arr[obj.imdbRatingValue]) : 0;
             if (title && detailPath && !title.includes('{movietitle}')) {
-              out.push({ title, detailPath, subjectId, subjectType, year, lanName });
+              out.push({
+                title,
+                detailPath,
+                subjectId,
+                subjectType: subjectType || wantType,
+                year,
+                lanName,
+                hasImdb: imdbVal > 0,
+              });
             }
           }
         }
@@ -145,31 +169,73 @@ async function searchSflixHtml(keyword) {
   }
 }
 
-async function getStreamsForTitle({ type, title, year, season = null, episode = null }) {
+async function fetchDetailDubs(subject) {
+  const list = [];
+  if (subject.subjectId) {
+    list.push({
+      title: subject.title,
+      lanName: subject.lanName || 'Original',
+      subjectId: subject.subjectId,
+      detailPath: subject.detailPath,
+    });
+  }
+  try {
+    const res = await fetchWithTimeout(
+      `${MAIN_URL}/detail/${subject.detailPath}?id=${subject.subjectId}`,
+      { headers: { Referer: `${MAIN_URL}/`, 'User-Agent': WEB_UA, Cookie: USER_COOKIES } },
+      7000
+    );
+    if (!res.ok) return list;
+    const $ = cheerio.load(await res.text());
+    const nuxtRaw = $('script#__NUXT_DATA__').first().html();
+    if (!nuxtRaw) return list;
+    const arr = JSON.parse(nuxtRaw);
+    const rootObj = Array.isArray(arr)
+      ? arr.find((o) => o && typeof o === 'object' && !Array.isArray(o) && 'subject' in o && 'resource' in o)
+      : null;
+    const subjectObj = rootObj && typeof rootObj.subject === 'number' ? arr[rootObj.subject] : null;
+    const dubsArr = subjectObj && typeof subjectObj.dubs === 'number' ? arr[subjectObj.dubs] : null;
+    if (Array.isArray(dubsArr)) {
+      for (const idx of dubsArr) {
+        const dObj = typeof idx === 'number' ? arr[idx] : null;
+        if (!dObj || typeof dObj !== 'object') continue;
+        const dId = typeof dObj.subjectId === 'number' ? String(arr[dObj.subjectId] || '') : '';
+        if (!dId) continue;
+        const dName = (typeof dObj.lanName === 'number' && String(arr[dObj.lanName] || '')) || 'Dub';
+        const dPath =
+          (typeof dObj.detailPath === 'number' && String(arr[dObj.detailPath] || '')) ||
+          subject.detailPath;
+        const existing = list.find((x) => x.subjectId === dId);
+        if (existing) existing.lanName = dName;
+        else list.push({ title: subject.title, lanName: dName, subjectId: dId, detailPath: dPath });
+      }
+    }
+  } catch {
+    // keep original
+  }
+  return list.slice(0, 4);
+}
+
+async function getStreamsForTitle({ type, title, year, season = null, episode = null }, trace = null) {
   if (!title) return [];
   const wantType = type === 'series' ? 2 : 1;
   const variants = getSearchVariants(title);
   const primaryQuery = variants[0] || title;
 
   const token = await getAoneroomToken();
-
-  // Parallel: Aoneroom API (primary + Hindi dub) + Sflix HTML
-  const searchJobs = [
+  const [a1, a2, h1] = await Promise.all([
     searchAoneroom(primaryQuery, wantType, token),
     searchAoneroom(`${primaryQuery} Hindi`, wantType, token),
-    searchSflixHtml(primaryQuery),
-  ];
-  if (variants[1]) searchJobs.push(searchAoneroom(variants[1], wantType, token));
+    searchSflixHtml(primaryQuery, wantType),
+  ]);
 
-  const rawLists = await Promise.all(searchJobs);
   const dedupMap = new Map();
-  for (const list of rawLists) {
-    for (const item of list) {
-      const k = item.subjectId || item.detailPath;
-      if (k && !dedupMap.has(k)) dedupMap.set(k, item);
-    }
+  for (const item of [...a1, ...a2, ...h1]) {
+    const k = item.subjectId || item.detailPath;
+    if (k && !dedupMap.has(k)) dedupMap.set(k, item);
   }
   const subjects = [...dedupMap.values()];
+  if (trace) trace.searchHits = subjects.length;
   if (!subjects.length) return [];
 
   const scored = subjects
@@ -180,14 +246,25 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
         targetType: type,
         candIsSeries: s.subjectType === 2,
       });
-      const dubBonus = /hindi|dub|dual/i.test(`${s.title} ${s.lanName}`) ? 12 : 0;
-      return { s, score: sc > 0 ? sc + dubBonus : 0 };
+      const imdbBonus = s.hasImdb ? 15 : 0;
+      const dubBonus = /hindi|dub|dual/i.test(`${s.title} ${s.lanName}`) ? 10 : 0;
+      return { s, score: sc > 0 ? sc + imdbBonus + dubBonus : 0 };
     })
-    .filter((x) => x.score >= 60)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
+    .filter((x) => x.score >= 70)
+    .sort((a, b) => b.score - a.score);
 
+  if (trace) trace.matched = scored.slice(0, 3).map((x) => `${x.s.title} (${x.s.year}) [${x.score}]`);
   if (!scored.length) return [];
+
+  // Top matched subject ke dubs + top 2 subjects merge karo
+  const topTargets = new Map();
+  const dubs = await fetchDetailDubs(scored[0].s);
+  for (const d of dubs) topTargets.set(d.subjectId, d);
+  for (const extra of scored.slice(1, 3)) {
+    if (!topTargets.has(extra.s.subjectId)) {
+      topTargets.set(extra.s.subjectId, extra.s);
+    }
+  }
 
   const isSeries = type === 'series';
   const se = isSeries ? Math.max(1, Number(season || 1)) : 0;
@@ -197,7 +274,7 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
   const streams = [];
 
   await Promise.all(
-    scored.map(async ({ s: subj }) => {
+    [...topTargets.values()].slice(0, 4).map(async (subj) => {
       const sid = subj.subjectId;
       if (!sid) return;
       const detailPath =
@@ -227,7 +304,6 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
         'x-request-lang': 'en',
         'x-vip-restrict': '0',
         'x-no-high-risk-restrict': '0',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       };
 
       const collect = (arr, kind) => {
@@ -302,7 +378,6 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
               if (a || b || c) return;
             }
           }
-
           const dl = await fetchWithTimeout(
             `${domain}/wefeed-h5api-bff/subject/download?${baseQuery}`,
             { headers: reqHeaders },
@@ -327,4 +402,3 @@ module.exports = {
   name: 'Sflix',
   getStreamsForTitle,
 };
-
