@@ -1,43 +1,18 @@
 {
   "id": "com.techmind09.hungrysturdy",
-  "name": "HungrySturdy MovieFox",
-  "description": "HungrySturdy multi-server MovieFox provider for Nuvio (All APIs + Kotlin ports + Strict Title Match)",
-  "version": "2.1.1",
-  "scrapers": [
-    {
-      "id": "moviefox",
-      "name": "MovieFox",
-      "description": "HungrySturdy multi-server MovieFox provider (Castle, NetMirror, FlixQuest, Sflix, MovieBox, RKMovies, MX Player, VixSrc, ToonPlay, PlayDramaFlix, Play4u, DashReels, DramaVerse, HindiDrama, KatDrama, India4Movies, KMMovies, Prmovies, SkymoviesHD, OlaMovies, Dramacool, AniVortex, YouTube & JustPlay)",
-      "version": "2.1.1",
-      "author": "techmind09",
-      "supportedTypes": [
-        "movie",
-        "tv",
-        "series"
-      ],
-      "filename": "providers/moviefox.js",
-      "enabled": true,
-      "formats": [
-        "mp4",
-        "mkv",
-        "m3u8",
-        "mpd"
-      ],
-      "logo": "https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg",
-      "contentLanguage": [
-        "en",
-        "hi",
-        "ta",
-        "te",
-        "ml",
-        "kn",
-        "bn",
-        "pa",
-        "ko",
-        "zh",
-        "ja",
-        "tr"
-      ]
-    }
-  ]
+  "name": "MovieFox",
+  "description": "MovieFox — Sflix streams",
+  "version": "3.0.0",
+  "scrapers": [{
+    "id": "moviefox",
+    "name": "MovieFox",
+    "description": "Sflix movie and series streams",
+    "version": "3.0.0",
+    "author": "techmind09",
+    "supportedTypes": ["movie", "tv"],
+    "filename": "providers/moviefox.js",
+    "enabled": true,
+    "formats": ["m3u8", "mp4", "mpd"],
+    "contentLanguage": ["en", "hi", "multi"]
+  }]
 }
