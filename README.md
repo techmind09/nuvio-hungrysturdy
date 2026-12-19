@@ -1,36 +1,72 @@
-# VegaMovies for Stremio
+# VegaMovies for Nuvio / Stremio
 
-MovieFox offers movie, series and live sports catalogs from NetNaija, Play4u and Sflix. The hosted add-on runs on Vercel. MovieFox Local runs on your computer.
+VegaMovies and RogMovies addon with all **43 categories** from the [Cloudstream VegaMovies provider](https://github.com/KSHITIJ8473/raghav/tree/master/VegaMovies/src/main/kotlin/com/vegamovies).
 
-## Install the hosted add-on
+## Install in Nuvio
 
-1. Open [Stremio Web](https://web.stremio.com/#/addons) and choose **Add addon**.
-2. Paste `http://127.0.0.1:7000/manifest.json` and choose **Add**.
-3. Check that the preview says **MovieFox**, then choose **Install**.
+1. Deploy this repository and copy the active HTTPS domain from your Vercel project.
+2. In Nuvio, open **Addons** and add that domain with `/manifest.json` at the end.
+3. Confirm the addon name is **VegaMovies • Nuvio** and install it.
 
-The hosted add-on can send searches and title or episode identifiers to its server and upstream providers. Use only content you are authorized to access.
+Do not use a GitHub raw-file URL: catalog, metadata and stream requests require the running server. If an older addon is installed, remove and add it again to refresh its categories.
 
-This repository deploys to `https://vegamovies-pearl.vercel.app/`. The older `nuvio-hungrysturdy.vercel.app` address belongs to a different Vercel project and does not receive updates from this repository. The current Vercel deployment returns Sflix streams; MovieBox and NetNaija requests receive HTTP 440 from their upstream APIs in the `bom1` region. Their streams are unavailable on this hosted deployment until upstream access is restored.
+**Hosting status (2026-12-19):** the previously listed `vegamovies-pearl.vercel.app` and `nuvio-hungrysturdy-main.vercel.app` domains return HTTP 404 `DEPLOYMENT_NOT_FOUND`. Use an active deployment domain from Vercel. A successful historical GitHub deployment check does not mean those domains still exist.
 
 ## Run locally
 
-Use Node.js 22 or 24 and npm. From the folder containing `package.json`, run these commands.
+Use Node.js 22, 24 or 26 and npm:
 
 ```sh
 npm ci --ignore-scripts
+npm run build
 npm start
 ```
 
-Keep the terminal open. On the same computer, install `http://127.0.0.1:7000/manifest.json` in Stremio. This entry appears as **MovieFox Local**. Press Ctrl+C in the terminal to stop it. The server listens only on the loopback address.
+On the same computer, add `http://127.0.0.1:7000/manifest.json` in Nuvio or Stremio. Keep the server running. `PORT` defaults to `7000`; `node local-server.js` starts the same server.
+
+For a phone or TV on the same network, use your computer's LAN IP instead of `127.0.0.1`, for example `http://192.168.1.10:7000/manifest.json`. Localhost on the phone or TV refers to that device.
+
+## All 43 categories
+
+| Group | Categories |
+| --- | --- |
+| Latest | VegaMovies, RogMovies |
+| Indian movies | Bollywood, Hindi Dubbed, Tamil, Telugu, Malayalam, Kannada, Punjabi, Marathi, Bengali, Gujarati |
+| Dual audio | Movies, Series |
+| Series | Anime, K-Drama, Netflix (both sites), Prime Video (both sites), Apple TV+, JioHotstar, WWE |
+| Genres | Action, Comedy, Drama, Thriller, Horror, Sci-Fi, Romance, Animation, Crime, Adventure, Fantasy, Mystery, Documentary, Family |
+| Year | 2026 on both sites |
+| Quality | 4K UHD on both sites, 1080p, 60FPS |
+
+Source rows such as Latest can contain both movies and series. Search combines both sites. Pagination counts actual source results, including Vega's 18-item pages and Rog's 20-item pages.
 
 ## Deploy on Vercel
 
-Import the repository and leave **Root Directory** empty. Keep the repository's `vercel.json` routing and the **Other** framework preset. The function in `api/index.js` handles Stremio requests. The separate `server.js` starts the local listener.
+Import this repository, use the **Other** framework preset and leave **Root Directory** empty. Keep `vercel.json`; it routes requests to `api/index.js`. The build command is `npm run build`.
 
-Check `/manifest.json` on the deployment domain, then open `/catalog/movie/p4u-bollywood.json` to test a catalog. The manifest lists all catalog IDs and types.
+The repository must include both files:
+
+- `scripts/build-manifest.js` — generates `manifest.json` from `manifest.js`.
+- `scripts/smoke-catalogs.js` — checks live category counts.
+
+Missing the first file causes `MODULE_NOT_FOUND` during deployment.
+
+After deploying, check these paths on the active domain:
+
+```text
+/manifest.json
+/catalog/movie/rog_bollywood.json
+/catalog/series/vega_anime.json
+/catalog/movie/vega_latest/skip=18.json
+```
+
+Run `npm run smoke` to check all 43 live catalogs. The local check on 2026-12-19 returned titles in every category. This checks catalog availability, not video playback.
 
 ## Troubleshooting
 
-- **Empty row** — Hosted MovieFox tries matching Play4u or Sflix catalogs when NetNaija returns no movie or series results. The fallback may show different titles. Live Sports can be empty when the provider has no available events or is unreachable.
-- **No playback** — A catalog entry does not guarantee an available stream. Some sources require a streaming server that can forward request headers. Browser support and provider availability vary.
-- **Local add-on unavailable** — Confirm that `npm start` is running on the same computer and that port 7000 is free.
+- **DEPLOYMENT_NOT_FOUND:** verify the project still exists and use its current domain.
+- **Empty category:** upstream availability or domain changes can affect results.
+- **No playback:** visible titles do not guarantee available streams; hosts and player compatibility vary.
+- **Local addon unavailable:** keep the server running and use the correct computer IP and port.
+
+Use content you are authorized to access. Searches and title/episode requests are sent to upstream providers; IMDb lookup uses Cinemeta.
