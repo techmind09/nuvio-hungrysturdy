@@ -1,7 +1,9 @@
+const { CATALOG_ROWS } = require('../manifest.js');
 const vegamovies = require('./vegamovies');
 const hdhub4u = require('./hdhub4u');
+const tmdbCatalog = require('./tmdbCatalog');
 
-// Aage jitne bhi naye server providers aayenge, yaha add honge:
+// Sirf aapke active stream servers (MovieFox servers add nahi kiye hain):
 const EXTRA_PROVIDERS = [
   hdhub4u,
 ];
@@ -56,7 +58,10 @@ function titleFromVegaUrl(url) {
 }
 
 async function resolveContext(type, id) {
-  // Case 1: Nuvio native IMDb/TMDB ID (tt1234567 or tt1234567:1:2)
+  if (id.startsWith('tmdb:')) {
+    return tmdbCatalog.getStreamContext(type, id);
+  }
+
   if (id.startsWith('tt')) {
     const parts = id.split(':');
     const imdbId = parts[0];
@@ -67,7 +72,6 @@ async function resolveContext(type, id) {
     return { type, ...info, season, episode };
   }
 
-  // Case 2: VegaMovies catalog ID (vega:<base64url>[:season:episode])
   if (id.startsWith('vega:')) {
     const parts = id.split(':');
     const season = parts[2] !== undefined ? parseInt(parts[2], 10) : null;
@@ -78,7 +82,6 @@ async function resolveContext(type, id) {
       if (ctx && ctx.title) return { type, ...ctx, season, episode };
     }
 
-    // Fallback: URL slug se title/year nikalo
     try {
       const url = Buffer.from(parts[1], 'base64url').toString('utf8');
       const parsed = titleFromVegaUrl(url);
@@ -99,20 +102,52 @@ function qualityScore(stream) {
   return 0;
 }
 
-async function getStreams(type, id) {
-  // VegaMovies + Context resolution parallel chalao
-  const vegaPromise = withTimeout(vegamovies.getStreams(type, id), 22000, { streams: [] });
-  const ctxPromise = resolveContext(type, id);
+async function getCatalog(type, id, extra = {}) {
+  const row = CATALOG_ROWS.find((r) => r.id === id && r.type === type);
+  if (row && row.source === 'tmdb' && !(extra.search && extra.search.trim())) {
+    return tmdbCatalog.getCatalog(row, extra);
+  }
+  return vegamovies.getCatalog(type, id, extra);
+}
 
-  const extraPromise = ctxPromise.then(async (ctx) => {
-    if (!ctx) return [];
-    const results = await Promise.all(
-      EXTRA_PROVIDERS.map((p) =>
-        withTimeout(p.getStreamsForTitle(ctx), 22000, [])
-      )
-    );
-    return results.flat();
-  });
+async function getMeta(type, id) {
+  if (id.startsWith('tmdb:')) {
+    return tmdbCatalog.getMeta(type, id);
+  }
+  return vegamovies.getMeta(type, id);
+}
+
+async function getStreams(type, id) {
+  let vegaPromise;
+  let extraPromise;
+
+  if (id.startsWith('tmdb:')) {
+    const ctx = await withTimeout(resolveContext(type, id), 8000, null);
+    if (!ctx) return { streams: [] };
+
+    const vegaImdbId = ctx.imdbId
+      ? ctx.season && ctx.episode
+        ? `${ctx.imdbId}:${ctx.season}:${ctx.episode}`
+        : ctx.imdbId
+      : null;
+
+    vegaPromise = vegaImdbId
+      ? withTimeout(vegamovies.getStreams(type, vegaImdbId), 22000, { streams: [] })
+      : Promise.resolve({ streams: [] });
+
+    extraPromise = Promise.all(
+      EXTRA_PROVIDERS.map((p) => withTimeout(p.getStreamsForTitle(ctx), 22000, []))
+    ).then((r) => r.flat());
+  } else {
+    vegaPromise = withTimeout(vegamovies.getStreams(type, id), 22000, { streams: [] });
+    extraPromise = resolveContext(type, id).then(async (ctx) => {
+      if (!ctx) return [];
+      const results = await Promise.all(
+        EXTRA_PROVIDERS.map((p) => withTimeout(p.getStreamsForTitle(ctx), 22000, []))
+      );
+      return results.flat();
+    });
+  }
 
   const [vegaRes, extraStreams] = await Promise.all([vegaPromise, extraPromise]);
 
@@ -121,7 +156,6 @@ async function getStreams(type, id) {
     ...(extraStreams || []),
   ];
 
-  // Duplicate URLs remove karke quality ke hisaab se sort karo
   const seen = new Set();
   const dedup = [];
   for (const s of combined) {
@@ -135,7 +169,8 @@ async function getStreams(type, id) {
 }
 
 module.exports = {
-  getCatalog: vegamovies.getCatalog,
-  getMeta: vegamovies.getMeta,
+  getCatalog,
+  getMeta,
   getStreams,
 };
+
