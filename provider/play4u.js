@@ -217,9 +217,10 @@ async function getStreamsForTitle({ type, title, year, imdbId, season = null, ep
       try {
         const play = JSON.parse(rawVar);
         for (const s of (play && play.streams) || []) {
-          
-          
-            
+          let link = usableLink(unseal(s.m3u8_url, sealKey));
+          if (!link && s.domain_name && typeof s.m3u8_path === 'string' && s.m3u8_path.startsWith('/')) {
+            const host = String(s.domain_name).replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+            link = `https://${host}${s.m3u8_path}`;
           }
           const audio = Array.isArray(s.languages)
             ? s.languages.map((l) => l && l.name).filter(Boolean).join(' / ')
