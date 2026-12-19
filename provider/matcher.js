@@ -7,6 +7,10 @@ const STOP_WORDS = new Set([
   'the', 'a', 'an', 'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'is', 'are', 'with', 'by', 'part',
 ]);
 
+// Non-movie / YouTube / Music / Clip junk filter
+const JUNK_VIDEO_RE =
+  /\b(8d\s*audio|ambient\s*music|sleep\s*music|melancholic|melody|soundtrack|ost|bgm|lofi|lo-fi|slowed|reverb|remix|ringtone|theme\s*song|piano\s*cover|guitar\s*cover|full\s*album|jukebox|lyrical|video\s*song|official\s*trailer|teaser\s*trailer|ending\s*explained|movie\s*recap|recap|reaction|whatsapp\s*status|fan\s*edit|mashup)\b/i;
+
 function normalize(str) {
   return String(str || '')
     .toLowerCase()
@@ -36,7 +40,6 @@ function getSearchVariants(title) {
 
   add(title);
 
-  // Colon / dash subtitle split (e.g. "Pushpa 2: The Rule" -> "Pushpa 2")
   const raw = String(title || '');
   if (raw.includes(':')) {
     const before = raw.split(':')[0].trim();
@@ -48,7 +51,6 @@ function getSearchVariants(title) {
     if (before.length >= 3) add(before);
   }
 
-  // Without leading "The "
   const noThe = cleanSearchQuery(raw).replace(/^the\s+/i, '').trim();
   if (noThe.length >= 3 && !out.includes(noThe)) out.push(noThe);
 
@@ -64,7 +66,6 @@ function stripReleaseJunk(raw) {
     .replace(/^\s*\[[^\]]{1,30}\]\s*/g, '')
     .trim();
 
-  // Cut at year or common release/audio/quality tags
   s = s.replace(/\s*\((?:19|20)\d{2}\).*$/i, '');
   s = s.replace(
     /\s+(?:2160p|1440p|1080[pi]|720[pi]|480[pi]|360p|4k|uhd|web-?dl|web-?rip|blu-?ray|hdrip|hdtv|hdts|hdcam|dvdrip|hindi|dual[\s-]?audio|multi[\s-]?audio|english|tamil|telugu|malayalam|kannada|punjabi|bengali|marathi|full\s+movie|watch\s+online|season\s*\d+|s\d{1,2}\b|complete|all\s+episodes|esub|x26[45]|hevc|hq\s+dubbed|unofficial\s+dubbed)\b.*$/i,
@@ -75,7 +76,6 @@ function stripReleaseJunk(raw) {
 }
 
 function extractSequelNumber(normStr) {
-  // Match trailing or standalone small sequel numbers (2..9), ignoring years
   const m = /\b([2-9]|ii|iii|iv|v)\b/.exec(normStr);
   if (!m) return null;
   const map = { ii: '2', iii: '3', iv: '4', v: '5' };
@@ -103,27 +103,39 @@ function scoreCandidate(
     return 200;
   }
 
+  // Reject music / 8D audio / trailer / recap uploads unless target itself has that word
+  if (JUNK_VIDEO_RE.test(String(candidateRaw || '')) && !JUNK_VIDEO_RE.test(String(targetTitle || ''))) {
+    return 0;
+  }
+
   const normTarget = normalize(targetTitle);
   const normCand = normalize(stripReleaseJunk(candidateRaw));
   if (!normTarget || !normCand) return 0;
 
+  const tWordsAll = normTarget.split(' ');
+  const cWordsAll = normCand.split(' ');
   let score = 0;
 
   if (normCand === normTarget) {
-    score += 110;
+    score += 120;
   } else if (
     normCand.length >= 4 &&
     normTarget.length >= 4 &&
-    (normCand === normTarget ||
-      normCand.startsWith(`${normTarget} `) ||
-      normTarget.startsWith(`${normCand} `) ||
-      normCand.includes(` ${normTarget} `) ||
-      normTarget.includes(` ${normCand} `))
+    (normCand.startsWith(`${normTarget} `) || normTarget.startsWith(`${normCand} `))
   ) {
-    score += 80;
+    // Agar target 1 word ka hai ("Interstellar") aur candidate me 2+ extra words hain
+    // ("Interstellar Hans Zimmer Stay"), toh kam score do
+    const extraWords = Math.abs(cWordsAll.length - tWordsAll.length);
+    if (tWordsAll.length === 1 && extraWords >= 2) {
+      score += 35;
+    } else if (extraWords <= 2) {
+      score += 80;
+    } else {
+      score += 50;
+    }
   } else {
-    const tTokens = normTarget.split(' ').filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
-    const cTokens = normCand.split(' ').filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
+    const tTokens = tWordsAll.filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
+    const cTokens = cWordsAll.filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
     const cSet = new Set(cTokens);
     const tSet = new Set(tTokens);
 
@@ -133,7 +145,7 @@ function scoreCandidate(
       const recall = matchedT / tTokens.length;
       const precision = matchedC / cTokens.length;
 
-      if (recall === 1 && precision >= 0.5) score += 80;
+      if (recall === 1 && precision >= 0.65) score += 85;
       else if (recall >= 0.75 && matchedT >= 2 && precision >= 0.5) score += 65;
       else if (precision === 1 && matchedC >= 2 && recall >= 0.5) score += 60;
       else if (recall >= 0.6 && matchedT >= 2) score += 45;
@@ -142,27 +154,27 @@ function scoreCandidate(
 
   if (score === 0) return 0;
 
-  // Sequel number guard (e.g. "Pushpa 2" should not match "Pushpa")
+  // Sequel number guard
   const targetSeq = extractSequelNumber(normTarget);
   const candSeq = extractSequelNumber(normCand);
   if (targetSeq && candSeq && targetSeq !== candSeq) score -= 60;
   else if (targetSeq && !candSeq) score -= 35;
   else if (!targetSeq && candSeq) score -= 35;
 
-  // Year tolerance (±1 year allowed for theatrical/OTT release lag)
+  // Year match
   const tYear = targetYear ? parseInt(String(targetYear).slice(0, 4), 10) : null;
   const cYear = extractYear(candidateRaw);
   if (tYear && cYear) {
     const diff = Math.abs(tYear - cYear);
-    if (diff === 0) score += 35;
+    if (diff === 0) score += 45;
     else if (diff === 1) score += 15;
-    else if (diff >= 3) score -= 45;
+    else if (diff >= 3) score -= 50;
   }
 
   // Media type match
   if (candIsSeries !== null) {
     if ((targetType === 'series') === candIsSeries) score += 15;
-    else score -= 20;
+    else score -= 25;
   }
 
   // Season match for series
@@ -180,7 +192,6 @@ function scoreCandidate(
   return score;
 }
 
-// Shared lightweight HubCloud + PixelDrain resolver for KMMovies & India4Movies
 async function resolveHubCloud(url, referer = '') {
   try {
     const controller = new AbortController();
@@ -205,7 +216,6 @@ async function resolveHubCloud(url, referer = '') {
     });
 
     let targetHtml = html;
-    let targetBase = finalUrl;
     if (genHref) {
       const genUrl = genHref.startsWith('http') ? genHref : `${origin}${genHref}`;
       const c2 = new AbortController();
@@ -216,10 +226,7 @@ async function resolveHubCloud(url, referer = '') {
         signal: c2.signal,
       }).catch(() => null);
       clearTimeout(t2);
-      if (gRes && gRes.ok) {
-        targetHtml = await gRes.text();
-        targetBase = gRes.url || genUrl;
-      }
+      if (gRes && gRes.ok) targetHtml = await gRes.text();
     }
 
     const $g = cheerio.load(targetHtml);
@@ -268,3 +275,4 @@ module.exports = {
   scoreCandidate,
   resolveHubCloud,
 };
+
