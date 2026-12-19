@@ -1,16 +1,16 @@
-# MovieFox for Stremio
+# VegaMovies for Stremio
 
 MovieFox offers movie, series and live sports catalogs from NetNaija, Play4u and Sflix. The hosted add-on runs on Vercel. MovieFox Local runs on your computer.
 
 ## Install the hosted add-on
 
 1. Open [Stremio Web](https://web.stremio.com/#/addons) and choose **Add addon**.
-2. Paste `https://repo-ten-dusky-76.vercel.app/manifest.json` and choose **Add**.
+2. Paste `http://127.0.0.1:7000/manifest.json` and choose **Add**.
 3. Check that the preview says **MovieFox**, then choose **Install**.
 
 The hosted add-on can send searches and title or episode identifiers to its server and upstream providers. Use only content you are authorized to access.
 
-This repository deploys to `repo-ten-dusky-76.vercel.app`. The older `nuvio-hungrysturdy.vercel.app` address belongs to a different Vercel project and does not receive updates from this repository. The current Vercel deployment returns Sflix streams; MovieBox and NetNaija requests receive HTTP 440 from their upstream APIs in the `bom1` region. Their streams are unavailable on this hosted deployment until upstream access is restored.
+This repository deploys to `https://vegamovies-pearl.vercel.app/`. The older `nuvio-hungrysturdy.vercel.app` address belongs to a different Vercel project and does not receive updates from this repository. The current Vercel deployment returns Sflix streams; MovieBox and NetNaija requests receive HTTP 440 from their upstream APIs in the `bom1` region. Their streams are unavailable on this hosted deployment until upstream access is restored.
 
 ## Run locally
 
