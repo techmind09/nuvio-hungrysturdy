@@ -1,13 +1,15 @@
+const { getSearchVariants, scoreCandidate } = require('./matcher');
+
 const FIREBASE_URL = 'https://cloudstreampluginhelper-default-rtdb.firebaseio.com/.json';
 const SEAL_PREFIX = 'pa!~';
 const DEFAULT_SEAL_KEY = 'pa4u-stream-seal-v1';
 const UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36';
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 let mainUrl = 'https://play4u.org';
 let domainCheckedAt = 0;
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -56,10 +58,10 @@ function unseal(value, key = DEFAULT_SEAL_KEY) {
     let out = '';
     for (let i = 0; i < raw.length; i++) {
       const ch = raw[i] ^ kb[i % kb.length];
-      if (ch < 32 || ch > 126) return '';
+      if (ch < 9) return '';
       out += String.fromCharCode(ch);
     }
-    return out;
+    return out.trim();
   } catch {
     return '';
   }
@@ -71,8 +73,15 @@ function sealKeyOf(html) {
 }
 
 function extractVar(html, name) {
-  const marker = `window.${name} = `;
-  const at = html.indexOf(marker);
+  const markers = [`window.${name} = `, `window.${name}=`, `${name} = `, `${name}=`];
+  let at = -1;
+  for (const m of markers) {
+    const idx = html.indexOf(m);
+    if (idx >= 0) {
+      at = idx;
+      break;
+    }
+  }
   if (at < 0) return null;
   let start = html.indexOf('=', at) + 1;
   while (start < html.length && /\s/.test(html[start])) start++;
@@ -119,20 +128,12 @@ function maxHeight(list) {
   return best;
 }
 
-function normalize(str) {
-  return String(str || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 async function searchPlay4u(query, type) {
   const url = `${mainUrl}/api/search.php?q=${encodeURIComponent(query)}&page=1&per_page=20${
     type ? `&type=${encodeURIComponent(type)}` : ''
   }`;
   try {
-    const res = await fetchWithTimeout(url, { headers: browserHeaders() }, 10000);
+    const res = await fetchWithTimeout(url, { headers: browserHeaders() }, 9000);
     if (!res.ok) return [];
     const data = await res.json();
     return (data && Array.isArray(data.items) && data.items) || [];
@@ -146,32 +147,40 @@ async function getStreamsForTitle({ type, title, year, imdbId, season = null, ep
   await refreshDomain();
 
   const targetType = type === 'series' ? 'series' : 'movie';
-  let items = await searchPlay4u(title, targetType);
-  if (!items.length) items = await searchPlay4u(title, null);
+  const variants = getSearchVariants(title);
+  let items = [];
+
+  for (const q of variants) {
+    items = await searchPlay4u(q, targetType);
+    if (!items.length) items = await searchPlay4u(q, null);
+    if (items.length) break;
+  }
   if (!items.length) return [];
 
-  const normTarget = normalize(title);
   const scored = items
-    .filter((it) => it && typeof it.watch === 'string' && it.watch.startsWith('/'))
-    .map((it) => {
-      let score = 0;
-      if (imdbId && it.imdb_id && it.imdb_id.toLowerCase() === imdbId.toLowerCase()) score += 150;
-      const normCand = normalize(it.title);
-      if (normCand === normTarget) score += 100;
-      else if (normCand.includes(normTarget) || normTarget.includes(normCand)) score += 60;
-      if (year && it.year && String(it.year).startsWith(String(year))) score += 30;
-      if (it.media_type === targetType) score += 20;
-      return { it, score };
-    })
+    .filter((it) => it && typeof it.watch === 'string' && it.watch.trim())
+    .map((it) => ({
+      it,
+      score: scoreCandidate(it.year ? `${it.title} (${it.year})` : it.title, title, {
+        targetYear: year,
+        targetType: type,
+        candIsSeries: it.media_type === 'series' || it.watch.includes('/series/'),
+        targetImdb: imdbId,
+        candImdb: it.imdb_id,
+      }),
+    }))
+    .filter((x) => x.score >= 60)
     .sort((a, b) => b.score - a.score);
 
-  const match = scored[0] && scored[0].score >= 55 ? scored[0].it : null;
+  const match = scored[0] ? scored[0].it : null;
   if (!match) return [];
 
-  const pageUrl = `${mainUrl}${match.watch}`;
+  const pageUrl = usableLink(match.watch);
+  if (!pageUrl) return [];
+
   let html = '';
   try {
-    const res = await fetchWithTimeout(pageUrl, { headers: browserHeaders() }, 12000);
+    const res = await fetchWithTimeout(pageUrl, { headers: browserHeaders() }, 10000);
     if (!res.ok) return [];
     html = await res.text();
   } catch {
@@ -179,47 +188,49 @@ async function getStreamsForTitle({ type, title, year, imdbId, season = null, ep
   }
 
   const sealKey = sealKeyOf(html);
-  const streamHeaders = {
-    Referer: `${mainUrl}/`,
-    Origin: mainUrl,
-    'User-Agent': UA,
-  };
+  const streamHeaders = { Referer: `${mainUrl}/`, Origin: mainUrl, 'User-Agent': UA };
   const streams = [];
+  const seen = new Set();
 
-  if (match.watch.includes('/watch/')) {
-    const rawVar = extractVar(html, '__PA_PLAY__');
-    if (!rawVar) return [];
-    let play;
-    try {
-      play = JSON.parse(rawVar);
-    } catch {
-      return [];
-    }
-    if (!play || !play.ok || !Array.isArray(play.streams)) return [];
+  const pushHls = (label, link, q, audio) => {
+    if (!link || !link.startsWith('http') || seen.has(link)) return;
+    seen.add(link);
+    const qLabel = q > 0 ? `${q}p` : '1080p';
+    streams.push({
+      name: `Play4u\n${qLabel}`,
+      title: `${label} ${qLabel}${audio ? ` • ${audio}` : ''}\n${match.title || title}`,
+      url: link,
+      behaviorHints: { notWebReady: true, proxyHeaders: { request: streamHeaders } },
+    });
+  };
 
-    for (const s of play.streams) {
-      let link = usableLink(unseal(s.m3u8_url, sealKey));
-      if (!link && s.domain_name && typeof s.m3u8_path === 'string' && s.m3u8_path.startsWith('/')) {
-        link = `https://${s.domain_name}${s.m3u8_path}`;
+  if (pageUrl.includes('/watch/')) {
+    const rawVar = extractVar(html, '__PA_PLAY__') || extractVar(html, '__PA_DATA__');
+    if (rawVar) {
+      try {
+        const play = JSON.parse(rawVar);
+        for (const s of (play && play.streams) || []) {
+          let link = usableLink(unseal(s.m3u8_url, sealKey));
+          if (!link && s.domain_name && typeof s.m3u8_path === 'string' && s.m3u8_path.startsWith('/')) {
+            link = `https://${s.domain_name}${s.m3u8_path}`;
+          }
+          const audio = Array.isArray(s.languages)
+            ? s.languages.map((l) => l && l.name).filter(Boolean).join(' / ')
+            : '';
+          pushHls((s.label || 'Play4u').trim(), link, maxHeight(s.qualities) || 1080, audio);
+        }
+      } catch {
+        // fall through to raw regex
       }
-      if (!link) continue;
+    }
 
-      const q = maxHeight(s.qualities) || 1080;
-      const qLabel = q > 0 ? `${q}p` : 'HD';
-      const audio = Array.isArray(s.languages)
-        ? s.languages.map((l) => l && l.name).filter(Boolean).join(' / ')
-        : '';
-      const label = (s.label || 'Play4u').trim();
-
-      streams.push({
-        name: `Play4u\n${qLabel}`,
-        title: `${label} ${qLabel}${audio ? ` • ${audio}` : ''}\n${match.title || title}`,
-        url: link,
-        behaviorHints: {
-          notWebReady: true,
-          proxyHeaders: { request: streamHeaders },
-        },
-      });
+    if (!streams.length) {
+      for (const m of html.matchAll(/["'](pa!~[A-Za-z0-9+/_=-]+)["']/g)) {
+        const link = usableLink(unseal(m[1], sealKey));
+        if (link && (link.includes('.m3u8') || link.includes('.mp4'))) {
+          pushHls('Play4u HLS', link, 1080, '');
+        }
+      }
     }
     return streams;
   }
@@ -237,37 +248,24 @@ async function getStreamsForTitle({ type, title, year, imdbId, season = null, ep
   const targetS = Number(season || 1);
   const targetE = Number(episode || 1);
 
-  let seasonObj = seasons[String(targetS)];
-  if (!seasonObj) {
-    seasonObj = Object.values(seasons).find((s) => s && Number(s.number) === targetS);
-  }
+  const seasonObj =
+    seasons[String(targetS)] ||
+    Object.values(seasons).find((s) => s && Number(s.number) === targetS);
   if (!seasonObj || !seasonObj.episodes) return [];
 
-  let epObj = seasonObj.episodes[String(targetE)];
-  if (!epObj) {
-    epObj = Object.values(seasonObj.episodes).find((e) => e && Number(e.number) === targetE);
+  const epObj =
+    seasonObj.episodes[String(targetE)] ||
+    Object.values(seasonObj.episodes).find((e) => e && Number(e.number) === targetE);
+  if (!epObj) return [];
+
+  const rawStream = epObj.hls || epObj.m3u8_url || epObj.url;
+  const link = usableLink(unseal(rawStream, sealKey));
+  if (link) {
+    const audio = Array.isArray(epObj.languages)
+      ? epObj.languages.map((l) => l && l.name).filter(Boolean).join(' / ')
+      : '';
+    pushHls(`Play4u S${targetS}E${targetE}`, link, maxHeight(epObj.qualities) || 1080, audio);
   }
-  if (!epObj || !epObj.hls) return [];
-
-  const link = usableLink(unseal(epObj.hls, sealKey));
-  if (!link) return [];
-
-  const q = maxHeight(epObj.qualities) || 1080;
-  const qLabel = q > 0 ? `${q}p` : 'HD';
-  const audio = Array.isArray(epObj.languages)
-    ? epObj.languages.map((l) => l && l.name).filter(Boolean).join(' / ')
-    : '';
-
-  streams.push({
-    name: `Play4u\n${qLabel}`,
-    title: `Play4u ${qLabel}${audio ? ` • ${audio}` : ''}\nS${targetS}E${targetE} • ${epObj.title || title}`,
-    url: link,
-    behaviorHints: {
-      notWebReady: true,
-      proxyHeaders: { request: streamHeaders },
-    },
-  });
-
   return streams;
 }
 
@@ -275,3 +273,4 @@ module.exports = {
   name: 'Play4u',
   getStreamsForTitle,
 };
+
