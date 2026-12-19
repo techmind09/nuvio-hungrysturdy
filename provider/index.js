@@ -33,11 +33,6 @@ const EXTRA_PROVIDERS = [
   safeLoadExtra('Prmovies', () => require('./prmovies')),
 ];
 
-// Some providers need a second page/redirect hop before returning links. Keep
-// the shared deadline long enough for those hops, while still preventing a
-// single unavailable site from blocking the addon forever.
-const PROVIDER_TIMEOUT_MS = 30000;
-
 function withTimeout(promise, ms, fallback) {
   return Promise.race([
     Promise.resolve(promise).catch(() => fallback),
@@ -174,7 +169,7 @@ async function getMeta(type, id) {
 
 async function runExtraProvider(entry, ctx) {
   if (!entry.mod) return [];
-  return withTimeout(entry.mod.getStreamsForTitle(ctx), PROVIDER_TIMEOUT_MS, []);
+  return withTimeout(entry.mod.getStreamsForTitle(ctx), 18000, []);
 }
 
 async function getStreams(type, id) {
@@ -193,7 +188,7 @@ async function getStreams(type, id) {
       : null;
 
     if (vegaMod && typeof vegaMod.getStreams === 'function' && vegaImdbId) {
-      vegaPromise = withTimeout(vegaMod.getStreams(type, vegaImdbId), PROVIDER_TIMEOUT_MS, { streams: [] });
+      vegaPromise = withTimeout(vegaMod.getStreams(type, vegaImdbId), 18000, { streams: [] });
     }
 
     extraPromise = Promise.all(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx))).then((r) =>
@@ -201,7 +196,7 @@ async function getStreams(type, id) {
     );
   } else {
     if (vegaMod && typeof vegaMod.getStreams === 'function') {
-      vegaPromise = withTimeout(vegaMod.getStreams(type, id), PROVIDER_TIMEOUT_MS, { streams: [] });
+      vegaPromise = withTimeout(vegaMod.getStreams(type, id), 18000, { streams: [] });
     }
     extraPromise = resolveContext(type, id).then(async (ctx) => {
       if (!ctx) return [];
@@ -235,12 +230,12 @@ async function debugStreams(type, id) {
     try {
       const res = await Promise.race([
         fn(trace).then((list) => ({ status: 'ok', list })),
-        new Promise((resolve) => setTimeout(() => resolve({ status: 'timeout', list: [] }), PROVIDER_TIMEOUT_MS)),
+        new Promise((resolve) => setTimeout(() => resolve({ status: 'timeout', list: [] }), 18000)),
       ]);
       const list = Array.isArray(res.list) ? res.list : [];
       return {
         name,
-        status: res.status === 'ok' && list.length === 0 ? 'empty' : res.status,
+        status: res.status,
         count: list.length,
         ms: Date.now() - t0,
         sample: list[0] ? list[0].title : null,
@@ -293,3 +288,4 @@ module.exports = {
   debugStreams,
   getStatus,
 };
+
