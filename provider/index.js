@@ -14,7 +14,6 @@ function tryLoad(displayName, loader) {
   }
 }
 
-// Static require strings (Vercel bundler ke liye zaroori)
 const EXTRA_PROVIDERS = [
   tryLoad('HDHub4u', () => require('./hdhub4u')),
   tryLoad('Play4u', () => require('./play4u')),
@@ -169,7 +168,6 @@ async function getStreams(type, id) {
   }
 
   const [vegaRes, extraStreams] = await Promise.all([vegaPromise, extraPromise]);
-
   const combined = [...((vegaRes && vegaRes.streams) || []), ...(extraStreams || [])];
 
   const seen = new Set();
@@ -183,8 +181,6 @@ async function getStreams(type, id) {
   dedup.sort((a, b) => qualityScore(b) - qualityScore(a));
   return { streams: dedup };
 }
-
-// Har server ka live status check karne ke liye (/debug/:type/:id.json)
 
 async function debugStreams(type, id) {
   const ctx = await withTimeout(resolveContext(type, id), 8000, null);
@@ -234,3 +230,11 @@ async function debugStreams(type, id) {
   const report = await Promise.all(jobs);
   return { query: { type, id }, context: ctx, servers: report };
 }
+
+module.exports = {
+  getCatalog,
+  getMeta,
+  getStreams,
+  debugStreams,
+};
+
