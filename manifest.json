@@ -1,18 +1,82 @@
-{
-  "id": "com.techmind09.hungrysturdy",
-  "name": "MovieFox",
-  "description": "MovieFox — Sflix streams",
-  "version": "3.0.0",
-  "scrapers": [{
-    "id": "moviefox",
-    "name": "MovieFox",
-    "description": "Sflix movie and series streams",
-    "version": "3.0.0",
-    "author": "techmind09",
-    "supportedTypes": ["movie", "tv"],
-    "filename": "providers/moviefox.js",
-    "enabled": true,
-    "formats": ["m3u8", "mp4", "mpd"],
-    "contentLanguage": ["en", "hi", "multi"]
-  }]
-}
+const CATALOG_ROWS = [
+  { id: 'vega_latest', siteId: 'v', path: '', name: 'Latest • Vegamovies', type: 'movie', searchable: true },
+  { id: 'rog_latest', siteId: 'r', path: '', name: 'Latest • Rogmovies', type: 'movie', searchable: true },
+  { id: 'rog_bollywood', siteId: 'r', path: 'bollywood', name: 'Bollywood • Rogmovies', type: 'movie' },
+  { id: 'rog_hindi_dubbed', siteId: 'r', path: 'hindi-dubbed-movies', name: 'Hindi Dubbed • Rogmovies', type: 'movie' },
+  { id: 'vega_dual_movies', siteId: 'v', path: 'dual-audio-movies', name: 'Dual Audio Movies • Vegamovies', type: 'movie' },
+  { id: 'vega_dual_series', siteId: 'v', path: 'dual-audio-series', name: 'Dual Audio Series • Vegamovies', type: 'series', searchable: true },
+  { id: 'rog_tamil', siteId: 'r', path: 'tamil', name: 'Tamil • Rogmovies', type: 'movie' },
+  { id: 'rog_telugu', siteId: 'r', path: 'telugu', name: 'Telugu • Rogmovies', type: 'movie' },
+  { id: 'rog_malayalam', siteId: 'r', path: 'malayalam', name: 'Malayalam • Rogmovies', type: 'movie' },
+  { id: 'rog_kannada', siteId: 'r', path: 'kannada', name: 'Kannada • Rogmovies', type: 'movie' },
+  { id: 'rog_punjabi', siteId: 'r', path: 'punjabi', name: 'Punjabi • Rogmovies', type: 'movie' },
+  { id: 'rog_marathi', siteId: 'r', path: 'marathi', name: 'Marathi • Rogmovies', type: 'movie' },
+  { id: 'rog_bengali', siteId: 'r', path: 'bengali', name: 'Bengali • Rogmovies', type: 'movie' },
+  { id: 'rog_gujarati', siteId: 'r', path: 'gujarati', name: 'Gujarati • Rogmovies', type: 'movie' },
+  { id: 'vega_anime', siteId: 'v', path: 'anime-series', name: 'Anime • Vegamovies', type: 'series' },
+  { id: 'vega_kdrama', siteId: 'v', path: 'korean-series', name: 'K-Drama • Vegamovies', type: 'series' },
+  { id: 'vega_netflix', siteId: 'v', path: 'web-series/netflix', name: 'Netflix Series • Vegamovies', type: 'series' },
+  { id: 'rog_netflix', siteId: 'r', path: 'web-series/netflix', name: 'Netflix Series • Rogmovies', type: 'series' },
+  { id: 'vega_prime', siteId: 'v', path: 'web-series/amazon-prime-video', name: 'Prime Video Series • Vegamovies', type: 'series' },
+  { id: 'rog_prime', siteId: 'r', path: 'web-series/amazon-prime-video', name: 'Prime Video Series • Rogmovies', type: 'series' },
+  { id: 'vega_appletv', siteId: 'v', path: 'web-series/apple-tv', name: 'Apple TV+ Series • Vegamovies', type: 'series' },
+  { id: 'vega_jiohotstar', siteId: 'v', path: 'web-series/jiohotstar', name: 'JioHotstar Series • Vegamovies', type: 'series' },
+  { id: 'vega_wwe', siteId: 'v', path: 'wwe-show', name: 'WWE Shows • Vegamovies', type: 'series' },
+  { id: 'vega_action', siteId: 'v', path: 'movies-by-genres/action', name: 'Action • Vegamovies', type: 'movie' },
+  { id: 'vega_comedy', siteId: 'v', path: 'movies-by-genres/comedy', name: 'Comedy • Vegamovies', type: 'movie' },
+  { id: 'vega_drama', siteId: 'v', path: 'movies-by-genres/drama', name: 'Drama • Vegamovies', type: 'movie' },
+  { id: 'vega_thriller', siteId: 'v', path: 'movies-by-genres/thriller', name: 'Thriller • Vegamovies', type: 'movie' },
+  { id: 'vega_horror', siteId: 'v', path: 'movies-by-genres/horror', name: 'Horror • Vegamovies', type: 'movie' },
+  { id: 'vega_scifi', siteId: 'v', path: 'movies-by-genres/sci-fi', name: 'Sci-Fi • Vegamovies', type: 'movie' },
+  { id: 'vega_romance', siteId: 'v', path: 'movies-by-genres/romance', name: 'Romance • Vegamovies', type: 'movie' },
+  { id: 'vega_animation', siteId: 'v', path: 'movies-by-genres/animation', name: 'Animation • Vegamovies', type: 'movie' },
+  { id: 'vega_crime', siteId: 'v', path: 'movies-by-genres/crime', name: 'Crime • Vegamovies', type: 'movie' },
+  { id: 'vega_adventure', siteId: 'v', path: 'movies-by-genres/adventure', name: 'Adventure • Vegamovies', type: 'movie' },
+  { id: 'vega_fantasy', siteId: 'v', path: 'movies-by-genres/fantasy', name: 'Fantasy • Vegamovies', type: 'movie' },
+  { id: 'vega_mystery', siteId: 'v', path: 'movies-by-genres/mystery', name: 'Mystery • Vegamovies', type: 'movie' },
+  { id: 'vega_documentary', siteId: 'v', path: 'movies-by-genres/documentary', name: 'Documentary • Vegamovies', type: 'movie' },
+  { id: 'vega_family', siteId: 'v', path: 'movies-by-genres/family', name: 'Family • Vegamovies', type: 'movie' },
+  { id: 'vega_2026', siteId: 'v', path: 'movies-by-year/2026', name: '2026 • Vegamovies', type: 'movie' },
+  { id: 'rog_2026', siteId: 'r', path: 'movies-by-year/2026', name: '2026 • Rogmovies', type: 'movie' },
+  { id: 'vega_4k', siteId: 'v', path: 'movies-by-quality/2160p', name: '4K UHD • Vegamovies', type: 'movie' },
+  { id: 'rog_4k', siteId: 'r', path: 'movies-by-quality/2160p', name: '4K UHD • Rogmovies', type: 'movie' },
+  { id: 'vega_1080p', siteId: 'v', path: 'movies-by-quality/1080p', name: '1080p • Vegamovies', type: 'movie' },
+  { id: 'vega_60fps', siteId: 'v', path: 'movies-by-quality/60fps', name: '60FPS • Vegamovies', type: 'movie' },
+];
+
+const manifest = {
+  id: 'com.hungrysturdy.vegamovies.nuvio',
+  version: '1.0.0',
+  name: 'VegaMovies • Nuvio',
+  description: 'VegaMovies & RogMovies movies, web series, dual audio, 4K UHD & direct fast servers for Nuvio/Stremio.',
+  logo: 'https://vegamovies.lease/favicon.ico',
+  types: ['movie', 'series'],
+  resources: [
+    'catalog',
+    {
+      name: 'meta',
+      types: ['movie', 'series'],
+      idPrefixes: ['vega:'],
+    },
+    {
+      name: 'stream',
+      types: ['movie', 'series'],
+      idPrefixes: ['vega:', 'tt'],
+    },
+  ],
+  catalogs: CATALOG_ROWS.map((row) => ({
+    type: row.type,
+    id: row.id,
+    name: row.name,
+    extra: row.searchable
+      ? [
+          { name: 'search', isRequired: false },
+          { name: 'skip', isRequired: false },
+        ]
+      : [{ name: 'skip', isRequired: false }],
+  })),
+  idPrefixes: ['vega:', 'tt'],
+};
+
+module.exports = { manifest, CATALOG_ROWS };
+
