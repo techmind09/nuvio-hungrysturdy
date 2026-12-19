@@ -1,39 +1,55 @@
-# VegaMovies for Nuvio / Stremio
+HungrySturdy · VegaMovies
 
-VegaMovies and RogMovies addon with all **43 categories** from the [Cloudstream MovieFox provider](https://raw.githubusercontent.com/techmind09/hungrysturdy/refs/heads/main/repo.json).
+**A little less searching. A little more watching.**
 
-## Nuvio
+HungrySturdy brings movie and series discovery into Nuvio and Stremio, with catalogs spanning Indian cinema, Hollywood, anime, K-drama and regional releases. Browse a collection, open a title and explore the sources available for it—all from your player.
 
-![VegaMovies](https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg)
+![HungrySturdy artwork](https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg)
 
-The repository also includes a separate MovieFox scraper for Nuvio.
+## Pick your connection
 
-1. Open **Nuvio → Settings → Media → Plugins**.
-2. Enable plugin providers and add the repository URL.
-3. Install the repository and enable MovieFox.
+Copy one complete URL below. Each address has its own copy button.
+
+### Render — current deployment
+
+```text
+https://nuvio-hungrysturdy.onrender.com/manifest.json
+```
+
+### Vercel — original deployment
 
 ```text
 https://hungrysturdy-vegamovies.vercel.app/manifest.json
 ```
 
-```text
-https://nuvio-hungrysturdy.onrender.com/manifest.json
+The original Vercel address is preserved. It was paused after the hosting account exceeded its CPU allowance on December 19, 2026; use Render while that pause remains in effect. Render's free instance can sleep when idle, so the first request may take longer.
 
-```
+## Make yourself at home
 
-## Install in Nuvio
+### Nuvio
 
-1. Deploy this repository and copy the active HTTPS domain from your Vercel project.
-2. In Nuvio, open **Addons** and add that domain with `/manifest.json` at the end.
-3. Confirm the addon name is **VegaMovies • Nuvio** and install it.
+1. Open **Settings → Media → Addons**.
+2. Paste the Render manifest URL into **Addon URL**.
+3. Select **Install Addon** and check that **HungrySturdy** is active.
+4. Return to Home to browse its catalogs.
 
-Do not use a GitHub raw-file URL: catalog, metadata and stream requests require the running server. If an older addon is installed, remove and add it again to refresh its categories.
+Use the Addons section for these manifest URLs. A GitHub repository link or a raw JSON file does not replace the running addon server.
 
-**Hosting status (2026-12-19):** the previously listed `vegamovies-pearl.vercel.app` and `nuvio-hungrysturdy-main.vercel.app` domains return HTTP 404 `DEPLOYMENT_NOT_FOUND`. Use an active deployment domain from Vercel. A successful historical GitHub deployment check does not mean those domains still exist.
+### Stremio
 
-## Run locally
+Open **Addons**, paste the manifest URL into the addon search/install field, then follow the installation prompt.
 
-Use Node.js 22, 24 or 26 and npm:
+You can also find the addon on [Stremio Addons](https://stremio-addons.net/addons/hungrysturdy-vegamovies).
+
+## Follow your mood
+
+Start with trending titles, switch to Bollywood or South Indian cinema, or settle into a series. The deployed manifest defines the exact collections your player sees.
+
+The last live check on December 19, 2026 returned **31 catalogs**, all with results. Earlier versions documented 43 source categories; that historical count should not be confused with the current deployed lineup. Catalog availability does not guarantee that every title has a working playback source.
+
+## Run your own copy
+
+Use a Node.js version supported by `package.json`.
 
 ```sh
 npm ci --ignore-scripts
@@ -41,51 +57,40 @@ npm run build
 npm start
 ```
 
-On the same computer, add `http://127.0.0.1:7000/manifest.json` in Nuvio or Stremio. Keep the server running. `PORT` defaults to `7000`; `node local-server.js` starts the same server.
+The build generates `manifest.json` from `manifest.js`. The server uses `PORT`, defaulting to `7000`.
 
-For a phone or TV on the same network, use your computer's LAN IP instead of `127.0.0.1`, for example `http://192.168.1.10:7000/manifest.json`. Localhost on the phone or TV refers to that device.
-
-## All 43 categories
-
-| Group | Categories |
-| --- | --- |
-| Latest | VegaMovies, RogMovies |
-| Indian movies | Bollywood, Hindi Dubbed, Tamil, Telugu, Malayalam, Kannada, Punjabi, Marathi, Bengali, Gujarati |
-| Dual audio | Movies, Series |
-| Series | Anime, K-Drama, Netflix (both sites), Prime Video (both sites), Apple TV+, JioHotstar, WWE |
-| Genres | Action, Comedy, Drama, Thriller, Horror, Sci-Fi, Romance, Animation, Crime, Adventure, Fantasy, Mystery, Documentary, Family |
-| Year | 2026 on both sites |
-| Quality | 4K UHD on both sites, 1080p, 60FPS |
-
-Source rows such as Latest can contain both movies and series. Search combines both sites. Pagination counts actual source results, including Vega's 18-item pages and Rog's 20-item pages.
-
-## Deploy on Vercel
-
-Import this repository, use the **Other** framework preset and leave **Root Directory** empty. Keep `vercel.json`; it routes requests to `api/index.js`. The build command is `npm run build`.
-
-The repository must include both files:
-
-- `scripts/build-manifest.js` — generates `manifest.json` from `manifest.js`.
-- `scripts/smoke-catalogs.js` — checks live category counts.
-
-Missing the first file causes `MODULE_NOT_FOUND` during deployment.
-
-After deploying, check these paths on the active domain:
+Local manifest:
 
 ```text
-/manifest.json
-/catalog/movie/rog_bollywood.json
-/catalog/series/vega_anime.json
-/catalog/movie/vega_latest/skip=18.json
+http://127.0.0.1:7000/manifest.json
 ```
 
-Run `npm run smoke` to check all 43 live catalogs. The local check on 2026-12-19 returned titles in every category. This checks catalog availability, not video playback.
+Keep the server running while using the addon. On a phone or TV, use the server computer's LAN address instead of `127.0.0.1`.
 
-## Troubleshooting
+## Hosting notes
 
-- **DEPLOYMENT_NOT_FOUND:** verify the project still exists and use its current domain.
-- **Empty category:** upstream availability or domain changes can affect results.
-- **No playback:** visible titles do not guarantee available streams; hosts and player compatibility vary.
-- **Local addon unavailable:** keep the server running and use the correct computer IP and port.
+| Setting | Render |
+| --- | --- |
+| Service type | Node Web Service |
+| Build command | `npm install && npm run build` |
+| Start command | `npm start` |
+| Host environment variable | `HOST=0.0.0.0` |
 
-Use content you are authorized to access. Searches and title/episode requests are sent to upstream providers; IMDb lookup uses Cinemeta.
+For Vercel, retain `vercel.json` and its API routing. After deployment, check `/manifest.json`, then test a catalog using its type and ID from that live manifest.
+
+## When something does not load
+
+- **HTTP 402 or deployment paused:** use an available hosting URL; rebuilding alone does not clear an account quota pause.
+- **First request takes time:** allow the free hosting instance to wake up, then retry.
+- **Catalog appears empty:** refresh it and check upstream availability.
+- **A source will not play:** try another available source. Listing a stream is not proof that its host or format works in every player.
+- **Old addon still reports errors:** disable the unavailable installation and keep the working endpoint active.
+
+## Project links
+
+[Source code](https://github.com/techmind09/nuvio-hungrysturdy) · [Report an issue](https://github.com/techmind09/nuvio-hungrysturdy/issues) · [Original VegaMovies provider](https://github.com/KSHITIJ8473/raghav/tree/master/VegaMovies/src/main/kotlin/com/vegamovies)
+
+When reporting a problem, include the title, catalog or source name, error message and approximate time. Do not include passwords or access tokens.
+
+Use content you are authorized to access. Catalog and playback availability depend on upstream providers.
+
