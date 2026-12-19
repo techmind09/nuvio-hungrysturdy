@@ -3,8 +3,9 @@ const { getSearchVariants, scoreCandidate } = require('./matcher');
 
 const FIREBASE_URL = 'https://cloudstreampluginhelper-default-rtdb.firebaseio.com/.json';
 const MIRROR_DOMAINS = [
-  'https://prmovies.press',
   'https://prmovies.style',
+  'https://prmovies.com.cv',
+  'https://prmovies.press',
   'https://prmovies.mba',
   'https://prmovies.com.cv',
   'https://prmovies.kids',
@@ -15,7 +16,7 @@ const MIRROR_DOMAINS = [
 const UA =
   'Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.82 Mobile Safari/537.36';
 
-let activeDomain = MIRROR_DOMAINS[0];
+let activeDomain = 'https://prmovies.com.cv';
 let fbCheckedAt = 0;
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
@@ -60,7 +61,8 @@ function isCfOrInvalid(status, body, requirePrmoviesHtml = false) {
   const low = String(body || '').toLowerCase();
   if (
     low.includes('just a moment') ||
-    low.includes('cdn-cgi/challenge-platform') ||
+    (low.includes('cdn-cgi/challenge-platform') &&
+      (low.includes('cf-chl-') || low.includes('verify you are human'))) ||
     low.includes('attention required')
   ) {
     return true;
@@ -171,6 +173,35 @@ async function resolveVidsrc(embedUrl, referer, out, seen) {
   return true;
 }
 
+async function resolveExternalMirror(url, label, out, seen, depth = 0) {
+  if (depth > 2) return;
+  const clean = fixUrl(url);
+  if (!clean.startsWith('http')) return;
+  if (/\.(?:m3u8|mp4|mkv|webm)(?:$|\?)/i.test(clean)) {
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      out.push({
+        name: 'Prmovies\nHD',
+        title: `${label || 'Prmovies'} [Direct]`,
+        url: clean,
+        behaviorHints: { notWebReady: /\.m3u8/i.test(clean), proxyHeaders: { request: { 'User-Agent': UA, Referer: clean } } },
+      });
+    }
+    return;
+  }
+  const html = await fetchSingle(clean, activeDomain);
+  if (!html) return;
+  const direct = html.match(/https?:[^"'\s<>\\]+\.(?:m3u8|mp4|mkv|webm)(?:\?[^"'\s<>\\]*)?/i);
+  if (direct) return resolveExternalMirror(direct[0], label, out, seen, depth + 1);
+  const $ = cheerio.load(html);
+  const next = [];
+  $('a[href], iframe[src]').each((_, el) => {
+    const href = ($(el).attr('href') || $(el).attr('src') || '').trim();
+    if (/vega-city\.vip|zcloud\.lat|filebee\.xyz|gdflix|filepress|vikingfile|dlinstant|reqinstant/i.test(href)) next.push(fixUrl(href, clean));
+  });
+  for (const href of [...new Set(next)].slice(0, 6)) await resolveExternalMirror(href, label, out, seen, depth + 1);
+}
+
 async function getStreamsForTitle({ type, title, year, season = null, episode = null }, trace = null) {
   if (!title) return [];
   const variants = getSearchVariants(title);
@@ -178,32 +209,41 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
   const seenUrls = new Set();
 
   for (const q of variants) {
-    const searchHtml = await getPageWithMirrors(
+    const searchPaths = [
+      `https://prmovies.com.cv/search/${encodeURIComponent(q).replace(/%20/g, '-')}/`,
       `/?s=${encodeURIComponent(q).replace(/%20/g, '+')}`,
-      null,
-      true,
-      trace
-    );
-    if (!searchHtml) continue;
-
-    const $s = cheerio.load(searchHtml);
-    $s('.ml-item').each((_, el) => {
-      const card = $s(el);
-      const a = card.find('a.ml-mask').first();
-      const href = fixUrl(a.attr('href'));
-      const cardTitle = (
-        a.attr('oldtitle') ||
-        a.attr('title') ||
-        card.find('.mli-info h2').text() ||
-        card.find('img.mli-thumb').attr('alt') ||
-        ''
-      ).trim();
-      if (!href || !cardTitle || seenUrls.has(href)) return;
-      seenUrls.add(href);
-      const isSeries =
-        /\/series\//i.test(href) || /\bseason\s*\d|\bepisode\s*\d|\bs\d{1,2}\b/i.test(cardTitle);
-      candidates.push({ title: cardTitle, url: href, isSeries });
-    });
+      `/search/${encodeURIComponent(q).replace(/%20/g, '-')}/`,
+    ];
+    for (const searchPath of searchPaths) {
+      const searchHtml = searchPath.startsWith('http')
+        ? await fetchSingle(searchPath, null, false, trace)
+        : await getPageWithMirrors(searchPath, null, false, trace);
+      if (!searchHtml) continue;
+      const $s = cheerio.load(searchHtml);
+      $s('.ml-item, article.post, article.latestpost, article.movie-card, .post').each((_, el) => {
+        const card = $s(el);
+        const a = card.find('a.ml-mask, a#featured-thumbnail, h2.entry-title a, h2 a, h3 a').first();
+        const href = fixUrl(a.attr('href'));
+        const cardTitle = (
+          a.attr('oldtitle') || a.attr('title') || card.find('.mli-info h2, h2.entry-title, h2, h3').text() ||
+          card.find('img.mli-thumb, img').attr('alt') || ''
+        ).trim();
+        if (!href || !cardTitle || seenUrls.has(href)) return;
+        seenUrls.add(href);
+        const isSeries =
+          /\/series\//i.test(href) || /\bseason\s*\d|\bepisode\s*\d|\bs\d{1,2}\b/i.test(cardTitle);
+        candidates.push({ title: cardTitle, url: href, isSeries });
+      });
+      $s('a#featured-thumbnail').each((_, el) => {
+        const a = $s(el);
+        const href = fixUrl(a.attr('href'));
+        const cardTitle = (a.attr('title') || a.find('img').attr('alt') || '').trim();
+        if (!href || !cardTitle || seenUrls.has(href)) return;
+        seenUrls.add(href);
+        candidates.push({ title: cardTitle, url: href, isSeries: /\/series\//i.test(href) });
+      });
+      if (candidates.length) break;
+    }
     if (candidates.length) break;
   }
 
@@ -280,6 +320,14 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
         .find((p) => (p.attribs && p.attribs.id || '').startsWith('tab'));
       const lbl = (parentTab && tabLabels.get(parentTab.attribs.id)) || 'Prmovies';
       tasks.push(resolveSpeedostream(src, lbl, out, seen));
+    }
+  });
+  // Current PRMovies pages publish G-Direct/Zee-Cloud/FileBee anchors instead
+  // of the old speedostream iframe tabs.
+  $('a[href]').each((_, el) => {
+    const href = ($(el).attr('href') || '').trim();
+    if (/vega-city\.vip|zcloud\.lat|filebee\.xyz|gdflix|filepress|vikingfile/i.test(href)) {
+      tasks.push(resolveExternalMirror(href, $(el).text().trim() || 'Prmovies', out, seen));
     }
   });
   await Promise.all(tasks);
