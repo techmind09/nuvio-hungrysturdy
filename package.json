@@ -1,13 +1,16 @@
 {
   "name": "nuvio-vegamovies-addon",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "VegaMovies & RogMovies Stremio/Nuvio Addon",
   "main": "server.js",
   "engines": {
-    "node": ">=18.x"
+    "node": "22.x || 24.x || 26.x"
   },
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "build": "node scripts/build-manifest.js",
+    "test": "node --test",
+    "smoke": "node scripts/smoke-catalogs.js"
   },
   "dependencies": {
     "cheerio": "^1.0.0"
