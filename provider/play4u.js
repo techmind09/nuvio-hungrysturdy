@@ -58,7 +58,7 @@ function unseal(value, key = DEFAULT_SEAL_KEY) {
     let out = '';
     for (let i = 0; i < raw.length; i++) {
       const ch = raw[i] ^ kb[i % kb.length];
-      if (ch < 9) return '';
+      if (ch < 0x20 || ch > 0x7e) return '';
       out += String.fromCharCode(ch);
     }
     return out.trim();
@@ -133,7 +133,7 @@ async function searchPlay4u(query, type, trace = null) {
     type ? `&type=${encodeURIComponent(type)}` : ''
   }`;
   try {
-    const res = await fetchWithTimeout(url, { headers: browserHeaders() }, 9000);
+    const res = await fetchWithTimeout(url, { headers: browserHeaders() }, 15000);
     if (trace) trace.searchStatus = res.status;
     if (!res.ok) return [];
     const data = await res.json();
@@ -185,7 +185,7 @@ async function getStreamsForTitle({ type, title, year, imdbId, season = null, ep
 
   let html = '';
   try {
-    const res = await fetchWithTimeout(pageUrl, { headers: browserHeaders() }, 10000);
+    const res = await fetchWithTimeout(pageUrl, { headers: browserHeaders() }, 15000);
     if (trace) trace.pageStatus = res.status;
     if (!res.ok) return [];
     html = await res.text();
@@ -219,7 +219,7 @@ async function getStreamsForTitle({ type, title, year, imdbId, season = null, ep
         for (const s of (play && play.streams) || []) {
           let link = usableLink(unseal(s.m3u8_url, sealKey));
           if (!link && s.domain_name && typeof s.m3u8_path === 'string' && s.m3u8_path.startsWith('/')) {
-            link = `https://${s.domain_name}${s.m3u8_path}`;
+            
           }
           const audio = Array.isArray(s.languages)
             ? s.languages.map((l) => l && l.name).filter(Boolean).join(' / ')
