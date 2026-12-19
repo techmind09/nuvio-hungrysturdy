@@ -4,6 +4,8 @@ VegaMovies and RogMovies addon with all **43 categories** from the [Cloudstream 
 
 ## Nuvio
 
+![VegaMovies](https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg)
+
 The repository also includes a separate MovieFox scraper for Nuvio.
 
 1. Open **Nuvio → Settings → Media → Plugins**.
