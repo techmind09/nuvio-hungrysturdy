@@ -125,8 +125,60 @@ async function fetchWithDomainFallback(path) {
   }
 }
 
+const rankingPages = new Map();
+async function rankingPage(id, page) {
+  const key = `${id}:${page}`;
+  const cached = rankingPages.get(key);
+  if (cached && cached.expires > Date.now()) return cached.promise;
+  if (rankingPages.size >= 400) rankingPages.delete(rankingPages.keys().next().value);
+  const promise = axios.get("https://h5-api.aoneroom.com/wefeed-h5api-bff/ranking-list/content", {
+    params: { id, page, perPage: 20 },
+    headers: { "User-Agent": WEB_USER_AGENT, Referer: "https://sflix.film/",
+      Accept: "application/json", "x-request-lang": "en" },
+    timeout: 6000
+  }).then(({ data }) => {
+    const result = data?.data;
+    if (!Array.isArray(result?.subjectList)) throw new Error("Invalid ranking response");
+    return result;
+  }).catch(error => { rankingPages.delete(key); throw error; });
+  rankingPages.set(key, { promise, expires: Date.now() + 900000 });
+  return promise;
+}
+
+async function rankingMetas(cat, skip) {
+  const id = new URL(cat.path, "https://sflix.film").searchParams.get("id");
+  const offset = Math.min(1999, Math.max(0, Math.floor(Number(skip) || 0)));
+  // Sflix filters unavailable titles from each upstream page. Collect enough
+  // unique matching titles to fill the client's 20-item page.
+  const result = [], seen = new Set();
+  let page = 1, more = true;
+  while (more && result.length < offset + 20 && page <= 100) {
+    const batch = await Promise.allSettled([rankingPage(id, page), rankingPage(id, page + 1)]);
+    for (const entry of batch) {
+      if (!more) break;
+      if (entry.status !== "fulfilled") { more = false; break; }
+      const data = entry.value;
+      for (const item of data.subjectList) {
+        const type = Number(item.subjectType) === 2 ? "series" : "movie";
+        if (type !== cat.type || !item.subjectId || !item.detailPath || !item.title) continue;
+        const sid = `sflix:${type}:${item.subjectId}:${item.detailPath}`;
+        if (seen.has(sid)) continue;
+        seen.add(sid);
+        result.push({ id: sid, type, name: item.title.trim(),
+          poster: normalizePoster(item.cover?.url) });
+      }
+      more = Boolean(data.pager?.hasMore);
+    }
+    page += 2;
+  }
+  return result.slice(offset, offset + 20);
+}
+
 async function fetchCategoryMetas(categoryKey, { search, skip } = {}) {
   const cat = SFLIX_CATEGORIES[categoryKey] || SFLIX_CATEGORIES.featured;
+  if (!search && cat.path.startsWith("/ranking-list?")) {
+    return rankingMetas(cat, skip);
+  }
   const page = Math.floor((Number(skip) || 0) / 20) + 1;
 
   const relPath = search && search.trim()
