@@ -217,7 +217,7 @@ async function getStreamsForTitle({ type, title, year, imdbId, season = null, ep
       try {
         const play = JSON.parse(rawVar);
         for (const s of (play && play.streams) || []) {
-          let link = usableLink(unseal(s.m3u8_url, sealKey));
+          
           
             
           }
