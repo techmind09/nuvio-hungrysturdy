@@ -1,25 +1,40 @@
 const { CATALOG_ROWS } = require('../manifest.js');
-const vegamovies = require('./vegamovies');
-const tmdbCatalog = require('./tmdbCatalog');
 
-// Active Extra Stream Servers (sab parallel chalenge)
-const hdhub4u = require('./hdhub4u');
-const sflix = require('./sflix');
-const kmmovies = require('./kmmovies');
-const india4movies = require('./india4movies');
+function safeLoadModule(name, loader) {
+  try {
+    return { name, mod: loader(), loadError: null };
+  } catch (err) {
+    return { name, mod: null, loadError: err.message };
+  }
+}
+
+function safeLoadExtra(displayName, loader) {
+  try {
+    const mod = loader();
+    if (mod && typeof mod.getStreamsForTitle === 'function') {
+      return { name: mod.name || displayName, mod, loadError: null };
+    }
+    return { name: displayName, mod: null, loadError: 'Missing getStreamsForTitle export' };
+  } catch (err) {
+    return { name: displayName, mod: null, loadError: err.message };
+  }
+}
+
+const vegamoviesEntry = safeLoadModule('vegamovies', () => require('./vegamovies'));
+const tmdbEntry = safeLoadModule('tmdbCatalog', () => require('./tmdbCatalog'));
 
 const EXTRA_PROVIDERS = [
-  hdhub4u,
-  play4u,
-  sflix,
-  kmmovies,
-  india4movies,
-  prmovies,
+  safeLoadExtra('HDHub4u', () => require('./hdhub4u')),
+  safeLoadExtra('Play4u', () => require('./play4u')),
+  safeLoadExtra('Sflix', () => require('./sflix')),
+  safeLoadExtra('KMMovies', () => require('./kmmovies')),
+  safeLoadExtra('India4Movies', () => require('./india4movies')),
+  safeLoadExtra('Prmovies', () => require('./prmovies')),
 ];
 
 function withTimeout(promise, ms, fallback) {
   return Promise.race([
-    promise.catch(() => fallback),
+    Promise.resolve(promise).catch(() => fallback),
     new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
   ]);
 }
@@ -68,7 +83,10 @@ function titleFromVegaUrl(url) {
 
 async function resolveContext(type, id) {
   if (id.startsWith('tmdb:')) {
-    return tmdbCatalog.getStreamContext(type, id);
+    if (tmdbEntry.mod && typeof tmdbEntry.mod.getStreamContext === 'function') {
+      return tmdbEntry.mod.getStreamContext(type, id);
+    }
+    return null;
   }
 
   if (id.startsWith('tt')) {
@@ -86,8 +104,8 @@ async function resolveContext(type, id) {
     const season = parts[2] !== undefined ? parseInt(parts[2], 10) : null;
     const episode = parts[3] !== undefined ? parseInt(parts[3], 10) : null;
 
-    if (typeof vegamovies.getStreamContext === 'function') {
-      const ctx = await withTimeout(vegamovies.getStreamContext(id), 8000, null);
+    if (vegamoviesEntry.mod && typeof vegamoviesEntry.mod.getStreamContext === 'function') {
+      const ctx = await withTimeout(vegamoviesEntry.mod.getStreamContext(id), 8000, null);
       if (ctx && ctx.title) return { type, ...ctx, season, episode };
     }
 
@@ -112,23 +130,51 @@ function qualityScore(stream) {
 }
 
 async function getCatalog(type, id, extra = {}) {
-  const row = CATALOG_ROWS.find((r) => r.id === id && r.type === type);
-  if (row && row.source === 'tmdb' && !(extra.search && extra.search.trim())) {
-    return tmdbCatalog.getCatalog(row, extra);
+  try {
+    const row = CATALOG_ROWS.find((r) => r.id === id && r.type === type);
+    if (row && row.source === 'tmdb' && !(extra.search && extra.search.trim())) {
+      if (tmdbEntry.mod && typeof tmdbEntry.mod.getCatalog === 'function') {
+        return await tmdbEntry.mod.getCatalog(row, extra);
+      }
+      return { metas: [] };
+    }
+    if (vegamoviesEntry.mod && typeof vegamoviesEntry.mod.getCatalog === 'function') {
+      return await vegamoviesEntry.mod.getCatalog(type, id, extra);
+    }
+    return { metas: [] };
+  } catch (err) {
+    console.error('[getCatalog Error]', type, id, err.message);
+    return { metas: [] };
   }
-  return vegamovies.getCatalog(type, id, extra);
 }
 
 async function getMeta(type, id) {
-  if (id.startsWith('tmdb:')) {
-    return tmdbCatalog.getMeta(type, id);
+  try {
+    if (id.startsWith('tmdb:')) {
+      if (tmdbEntry.mod && typeof tmdbEntry.mod.getMeta === 'function') {
+        return await tmdbEntry.mod.getMeta(type, id);
+      }
+      return { meta: null };
+    }
+    if (vegamoviesEntry.mod && typeof vegamoviesEntry.mod.getMeta === 'function') {
+      return await vegamoviesEntry.mod.getMeta(type, id);
+    }
+    return { meta: null };
+  } catch (err) {
+    console.error('[getMeta Error]', type, id, err.message);
+    return { meta: null };
   }
-  return vegamovies.getMeta(type, id);
+}
+
+async function runExtraProvider(entry, ctx) {
+  if (!entry.mod) return [];
+  return withTimeout(entry.mod.getStreamsForTitle(ctx), 18000, []);
 }
 
 async function getStreams(type, id) {
-  let vegaPromise;
-  let extraPromise;
+  const vegaMod = vegamoviesEntry.mod;
+  let vegaPromise = Promise.resolve({ streams: [] });
+  let extraPromise = Promise.resolve([]);
 
   if (id.startsWith('tmdb:')) {
     const ctx = await withTimeout(resolveContext(type, id), 8000, null);
@@ -140,30 +186,26 @@ async function getStreams(type, id) {
         : ctx.imdbId
       : null;
 
-    vegaPromise = vegaImdbId
-      ? withTimeout(vegamovies.getStreams(type, vegaImdbId), 18000, { streams: [] })
-      : Promise.resolve({ streams: [] });
+    if (vegaMod && typeof vegaMod.getStreams === 'function' && vegaImdbId) {
+      vegaPromise = withTimeout(vegaMod.getStreams(type, vegaImdbId), 18000, { streams: [] });
+    }
 
-    extraPromise = Promise.all(
-      EXTRA_PROVIDERS.map((p) => withTimeout(p.getStreamsForTitle(ctx), 18000, []))
-    ).then((r) => r.flat());
+    extraPromise = Promise.all(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx))).then((r) =>
+      r.flat()
+    );
   } else {
-    vegaPromise = withTimeout(vegamovies.getStreams(type, id), 18000, { streams: [] });
+    if (vegaMod && typeof vegaMod.getStreams === 'function') {
+      vegaPromise = withTimeout(vegaMod.getStreams(type, id), 18000, { streams: [] });
+    }
     extraPromise = resolveContext(type, id).then(async (ctx) => {
       if (!ctx) return [];
-      const results = await Promise.all(
-        EXTRA_PROVIDERS.map((p) => withTimeout(p.getStreamsForTitle(ctx), 18000, []))
-      );
+      const results = await Promise.all(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx)));
       return results.flat();
     });
   }
 
   const [vegaRes, extraStreams] = await Promise.all([vegaPromise, extraPromise]);
-
-  const combined = [
-    ...((vegaRes && vegaRes.streams) || []),
-    ...(extraStreams || []),
-  ];
+  const combined = [...((vegaRes && vegaRes.streams) || []), ...(extraStreams || [])];
 
   const seen = new Set();
   const dedup = [];
@@ -177,8 +219,72 @@ async function getStreams(type, id) {
   return { streams: dedup };
 }
 
+async function debugStreams(type, id) {
+  const ctx = await withTimeout(resolveContext(type, id), 8000, null);
+
+  async function probe(name, loadError, fn) {
+    if (loadError) return { name, status: 'load_error', count: 0, ms: 0, error: loadError };
+    const t0 = Date.now();
+    const trace = {};
+    try {
+      const res = await Promise.race([
+        fn(trace).then((list) => ({ status: 'ok', list })),
+        new Promise((resolve) => setTimeout(() => resolve({ status: 'timeout', list: [] }), 18000)),
+      ]);
+      const list = Array.isArray(res.list) ? res.list : [];
+      return {
+        name,
+        status: res.status,
+        count: list.length,
+        ms: Date.now() - t0,
+        sample: list[0] ? list[0].title : null,
+        trace: Object.keys(trace).length ? trace : undefined,
+      };
+    } catch (err) {
+      return { name, status: 'error', count: 0, ms: Date.now() - t0, error: err.message, trace };
+    }
+  }
+
+  const vegaTargetId =
+    id.startsWith('tmdb:') && ctx && ctx.imdbId
+      ? ctx.season && ctx.episode
+        ? `${ctx.imdbId}:${ctx.season}:${ctx.episode}`
+        : ctx.imdbId
+      : id;
+
+  const jobs = [
+    probe('VegaMovies', vegamoviesEntry.loadError, async () => {
+      if (!vegamoviesEntry.mod || typeof vegamoviesEntry.mod.getStreams !== 'function') return [];
+      const r = await vegamoviesEntry.mod.getStreams(type, vegaTargetId);
+      return (r && r.streams) || [];
+    }),
+    ...EXTRA_PROVIDERS.map((entry) =>
+      probe(entry.name, entry.loadError, (trace) =>
+        ctx && entry.mod ? entry.mod.getStreamsForTitle(ctx, trace) : Promise.resolve([])
+      )
+    ),
+  ];
+
+  const report = await Promise.all(jobs);
+  return { query: { type, id }, context: ctx, servers: report };
+}
+
+function getStatus() {
+  return {
+    vegamovies: vegamoviesEntry.loadError || 'loaded',
+    tmdbCatalog: tmdbEntry.loadError || 'loaded',
+    extraProviders: EXTRA_PROVIDERS.map((p) => ({
+      name: p.name,
+      status: p.loadError || 'loaded',
+    })),
+  };
+}
+
 module.exports = {
   getCatalog,
   getMeta,
   getStreams,
+  debugStreams,
+  getStatus,
 };
+
