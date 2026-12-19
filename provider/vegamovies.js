@@ -1,5 +1,5 @@
 const cheerio = require('cheerio');
-const { CATALOG_ROWS } = require('./manifest');
+const { CATALOG_ROWS } = require('../manifest.js');
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -250,7 +250,14 @@ class Site {
   }
   rebase(newBase) {
     const clean = String(newBase || '').trim().replace(/^['"]|['"]$/g, '').trim().replace(/\/+$/, '');
-    if (clean.startsWith('http')) this.base = clean;
+    try {
+      const parsed = new URL(clean);
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.port) return;
+      if (!this.aliases.includes(this.host)) this.aliases.push(this.host);
+      this.base = parsed.origin;
+    } catch {
+      // Retain the last working domain when the domain feed is malformed.
+    }
   }
 }
 
@@ -267,21 +274,35 @@ const ROG = new Site('r', 'Rogmovies', 'https://rogmovies.autos', [
 const ALL_SITES = [VEGA, ROG];
 
 let domainsCheckedAt = 0;
+let domainsInFlight = null;
 
 async function refreshDomains() {
+  if (domainsInFlight) return domainsInFlight;
   if (Date.now() - domainsCheckedAt < CACHE_TTL_MS) return;
-  domainsCheckedAt = Date.now();
-  const [vDom, rDom] = await Promise.all([
-    getFirebaseDomain('vegamovies'),
-    getFirebaseDomain('rogmovies'),
-  ]);
-  if (vDom) VEGA.rebase(vDom);
-  if (rDom) ROG.rebase(rDom);
+  domainsInFlight = (async () => {
+    const [vDom, rDom] = await Promise.all([
+      getFirebaseDomain('vegamovies'),
+      getFirebaseDomain('rogmovies'),
+    ]);
+    if (vDom) VEGA.rebase(vDom);
+    if (rDom) ROG.rebase(rDom);
+    domainsCheckedAt = Date.now();
+  })();
+  try {
+    await domainsInFlight;
+  } finally {
+    domainsInFlight = null;
+  }
 }
 
 function siteOf(url) {
-  const low = String(url || '').toLowerCase();
-  return ALL_SITES.find((s) => s.knownHosts.some((h) => low.includes(h.toLowerCase()))) || null;
+  try {
+    const parsed = new URL(url);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.port) return null;
+    return ALL_SITES.find((s) => s.knownHosts.some((h) => parsed.hostname.toLowerCase() === h.toLowerCase())) || null;
+  } catch {
+    return null;
+  }
 }
 
 function htmlUnescape(s) {
@@ -1185,14 +1206,12 @@ const detailCache = new Map();
 async function fetchDetailByUrl(rawUrl) {
   await refreshDomains();
   const site = siteOf(rawUrl);
-  let liveUrl = rawUrl;
-  if (site) {
-    for (const old of site.knownHosts) {
-      if (old !== site.host) {
-        liveUrl = liveUrl.replace(new RegExp(old.replace(/\./g, '\\.'), 'ig'), site.host);
-      }
-    }
-  }
+  if (!site) return null;
+  const parsedUrl = new URL(rawUrl);
+  const live = new URL(site.base);
+  live.pathname = parsedUrl.pathname;
+  live.search = parsedUrl.search;
+  const liveUrl = live.href;
 
   const cached = detailCache.get(liveUrl);
   if (cached && Date.now() - cached.ts < 10 * 60 * 1000) return cached.data;
@@ -1370,7 +1389,10 @@ async function resolveImdbToDetail(type, imdbId, seasonNum = null) {
     if (detail.imdbId && detail.imdbId.toLowerCase() === imdbId.toLowerCase()) {
       return detail;
     }
-    if (!fallbackDetail) fallbackDetail = detail;
+    if (!detail.imdbId && normalizeForMatch(detail.title.replace(/\s*\(\d{4}\).*$/, '')) === normTarget &&
+        (!targetYear || String(detail.year) === targetYear) && detail.isSeries === (type === 'series')) {
+      fallbackDetail ||= detail;
+    }
   }
 
   return fallbackDetail;
@@ -1379,35 +1401,67 @@ async function resolveImdbToDetail(type, imdbId, seasonNum = null) {
 // ============================================================================
 // 9. Public Addon Handlers (Catalog, Meta, Stream)
 // ============================================================================
+// Nuvio sends an item offset, while the source accepts page numbers. Source
+// pages have different sizes (Vega currently returns 18, Rog 20), so count
+// actual results instead of assuming a fixed page size.
+const catalogCache = new Map();
+
+async function cachedCatalogPage(key, loader) {
+  const cached = catalogCache.get(key);
+  if (cached && Date.now() - cached.ts < CACHE_TTL_MS) return cached.promise;
+  const entry = { ts: Date.now(), promise: null };
+  entry.promise = loader().then((items) => {
+    if (!items.length) catalogCache.delete(key);
+    return items;
+  }).catch((err) => {
+    catalogCache.delete(key);
+    throw err;
+  });
+  catalogCache.set(key, entry);
+  if (catalogCache.size > 200) catalogCache.delete(catalogCache.keys().next().value);
+  return entry.promise;
+}
+
+async function catalogAtOffset(skip, loader) {
+  let remaining = skip;
+  const seenPages = new Set();
+  for (let page = 1; page <= 500; page++) {
+    const cards = await loader(page);
+    if (!cards.length) return [];
+    const signature = JSON.stringify(cards.map((item) => item.id));
+    if (seenPages.has(signature)) return [];
+    seenPages.add(signature);
+    if (remaining < cards.length) return cards.slice(remaining);
+    remaining -= cards.length;
+  }
+  return [];
+}
+
 async function getCatalog(type, id, extra = {}) {
+  const row = CATALOG_ROWS.find((r) => r.id === id && r.type === type);
+  if (!row) return { metas: [] };
+  const skip = Number(extra.skip || 0);
+  if (!Number.isSafeInteger(skip) || skip < 0 || skip > 10000) return { metas: [] };
   await refreshDomains();
 
   if (extra.search && extra.search.trim()) {
     const query = extra.search.trim();
-    const page = extra.skip ? Math.floor(Number(extra.skip) / 20) + 1 : 1;
-    const [vegaRes, rogRes] = await Promise.all([
-      tsSearch(VEGA, query, page),
-      tsSearch(ROG, query, page),
-    ]);
-    const seen = new Set();
-    const merged = [...vegaRes, ...rogRes]
-      .filter((item) => {
-        if (seen.has(item._url)) return false;
-        seen.add(item._url);
-        return true;
-      })
-      .map(({ _url, _rawTitle, ...meta }) => meta);
-
-    return { metas: merged };
+    const merged = await catalogAtOffset(skip, (page) => cachedCatalogPage(
+      JSON.stringify(['search', VEGA.base, ROG.base, query, page]),
+      async () => {
+        const results = await Promise.all(ALL_SITES.map((site) => tsSearch(site, query, page)));
+        return [...new Map(results.flat().map((item) => [item.id, item])).values()];
+      }
+    ));
+    return { metas: merged.map(({ _url, _rawTitle, ...meta }) => meta) };
   }
 
-  const row = CATALOG_ROWS.find((r) => r.id === id);
-  if (!row) return { metas: [] };
   const site = ALL_SITES.find((s) => s.id === row.siteId);
   if (!site) return { metas: [] };
 
-  const page = extra.skip ? Math.floor(Number(extra.skip) / 20) + 1 : 1;
-  const cards = await catalogPage(site, row.path, page);
+  const cards = await catalogAtOffset(skip, (page) => cachedCatalogPage(
+    JSON.stringify([site.base, row.path, page]), () => catalogPage(site, row.path, page)
+  ));
 
   return {
     metas: cards.map(({ _url, _rawTitle, ...meta }) => meta),
@@ -1503,8 +1557,7 @@ async function getStreams(type, id) {
   if (type === 'series' || seasonNum !== null) {
     if (detail.seasons.length > 0) {
       const matchedSeason =
-        (seasonNum !== null && detail.seasons.find((s) => s.number === seasonNum)) ||
-        detail.seasons[0];
+        seasonNum !== null ? detail.seasons.find((s) => s.number === seasonNum) : detail.seasons[0];
       targetGroups = matchedSeason ? matchedSeason.groups : [];
     } else {
       targetGroups = detail.movieGroups;
@@ -1529,3 +1582,4 @@ module.exports = {
   getMeta,
   getStreams,
 };
+
