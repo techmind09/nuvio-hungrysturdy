@@ -367,9 +367,9 @@ async function getStreamsForTitle({ type, title, year, season = null, episode = 
 
   const out = [];
   const seen = new Set();
-  // The site often publishes duplicate posts with different link sets; inspect
-  // a few top matches so one stale post does not hide a working mirror.
-  await Promise.all(matched.slice(0, 5).map(({ c }) => processPost(c, { type, episode }, out, seen, trace)));
+  // Two top matches cover the duplicate post/link variants while keeping the
+  // provider within Render's request budget.
+  await Promise.all(matched.slice(0, 2).map(({ c }) => processPost(c, { type, episode }, out, seen, trace)));
   return out;
 }
 
