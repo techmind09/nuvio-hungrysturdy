@@ -51,7 +51,7 @@ const CATALOG_ROWS = [
 
 const manifest = {
   id: 'com.hungrysturdy.hungrysturdy-vegamovies',
-  version: '1.0.8',
+  version: '1.0.9',
   name: 'HungrySturdy',
   description: 'Trending, Bollywood, South, Hollywood, Pure OTT Originals, Modern Anime, K-Drama & Regional Languages for Nuvio/Stremio.',
   logo: 'https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg',

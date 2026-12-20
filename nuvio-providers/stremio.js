@@ -12,10 +12,10 @@ const manifest = {
   catalogs: []
 };
 
-async function streamsFor(type, rawId) {
+async function streamsFor(type, rawId, options) {
   const identity = parseIdentity(type, rawId);
   if (!identity || identity.id.startsWith('vega:')) return [];
-  const results = await allStreams(identity);
+  const results = await allStreams(identity, options);
   return results.flatMap(s => {
     const hints = Object.keys(s.headers || {}).length
       ? { notWebReady: true, proxyHeaders: { request: s.headers } } : undefined;

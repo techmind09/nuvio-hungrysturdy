@@ -59,7 +59,7 @@ function createAggregate({ search = resolve, entries = providers, firstWait = 14
     });
     return job;
   }
-  return async function allStreams(identity) {
+  return async function allStreams(identity, options = {}) {
     if (/^tt[0-9]+$/.test(identity.id)) {
       let timer;
       try {
@@ -82,19 +82,22 @@ function createAggregate({ search = resolve, entries = providers, firstWait = 14
     let timer;
     // Give the initial request time to collect results from every fast source.
     // The remaining searches continue in the shared cache after this deadline.
-    if (started && collectWait > 0) {
+    const responseCollectWait = options.collectWait ?? collectWait;
+    const responseFirstWait = options.firstWait ?? firstWait;
+    const responseGrace = options.grace ?? grace;
+    if (started && responseCollectWait > 0) {
       try {
-        await Promise.race([job.done, new Promise(done => { timer = setTimeout(done, collectWait); })]);
+        await Promise.race([job.done, new Promise(done => { timer = setTimeout(done, responseCollectWait); })]);
       } finally { clearTimeout(timer); }
       return snapshot(job);
     }
-    if (!snapshot(job).length) {
+    if (!snapshot(job).length && responseFirstWait > 0) {
       try {
-        await Promise.race([job.first, new Promise(done => { timer = setTimeout(done, firstWait); })]);
+        await Promise.race([job.first, new Promise(done => { timer = setTimeout(done, responseFirstWait); })]);
       } finally { clearTimeout(timer); }
     }
-    if (!job.finished && snapshot(job).length) {
-      await new Promise(done => setTimeout(done, grace));
+    if (!job.finished && snapshot(job).length && responseGrace > 0) {
+      await new Promise(done => setTimeout(done, responseGrace));
     }
     return snapshot(job);
   };

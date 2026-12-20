@@ -30,13 +30,25 @@ test('both addon routes can merge original and bridge streams with deduplication
   const result = await combinedStreams('movie', 'tt123456789',
     async () => ({ streams: [{ url: 'https://example.com/a' }, { url: 'https://example.com/b' }] }),
     async () => ({ streams: [{ url: 'https://example.com/b' }, { url: 'https://example.com/c' },
-      { name: 'Click to donate', url: 'https://example.com/d' }] }));
+      { name: 'Click to donate', url: 'https://example.com/d' }] }), async () => ({ streams: [] }));
   assert.deepEqual(result.streams.map(s => s.url), ['https://example.com/a', 'https://example.com/b', 'https://example.com/c']);
 });
 
 test('a failed bridge leaves original streams available', async () => {
   const result = await combinedStreams('series', 'tt987654321:1:2',
     async () => ({ streams: [{ url: 'https://example.com/original' }] }),
-    async () => { throw Error('unavailable'); });
+    async () => { throw Error('unavailable'); }, async () => ({ streams: [] }));
   assert.equal(result.streams.length, 1);
+});
+
+test('extended sources appear on the first request and update on refresh', async () => {
+  const empty = async () => ({ streams: [] });
+  const extended = async (_type, _id, options) => ({ streams: [
+    { url: 'https://example.com/first' },
+    ...(options.firstWait === 0 ? [{ url: 'https://example.com/later' }] : [])
+  ] });
+  const first = await combinedStreams('movie', 'tt123456780', empty, empty, extended);
+  const refreshed = await combinedStreams('movie', 'tt123456780', empty, empty, extended);
+  assert.deepEqual(first.streams.map(s => s.url), ['https://example.com/first']);
+  assert.deepEqual(refreshed.streams.map(s => s.url), ['https://example.com/first', 'https://example.com/later']);
 });

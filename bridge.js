@@ -59,7 +59,15 @@ function within(promise, milliseconds) {
     .finally(() => clearTimeout(timer));
 }
 
-async function combinedStreams(type, id, original, bridge = bridgeStreams) {
+async function extendedStreams(type, id, options) {
+  if (!/^(?:tt\d+|tmdb:)/.test(id)) return { streams: [] };
+  const tmdb = require('./providers/tmdbCatalog');
+  require('./nuvio-providers/metadata').setContextResolvers(tmdb.getStreamContext, tmdb.getContextForImdb);
+  const { streamsFor } = require('./nuvio-providers/stremio');
+  return { streams: await streamsFor(type, id, options) };
+}
+
+async function combinedStreams(type, id, original, bridge = bridgeStreams, extended = extendedStreams) {
   if (!['movie', 'series'].includes(type)) return { streams: [] };
   const key = type + ':' + id;
   let search = searches.get(key);
@@ -67,12 +75,15 @@ async function combinedStreams(type, id, original, bridge = bridgeStreams) {
     searches.delete(key);
     search = null;
   }
+  const started = !search;
   if (!search) {
     const jobs = [];
     if (/^(tt\d+|tmdb:|vega:)/.test(id)) jobs.push(() => original(type, id));
     if (!id.startsWith('vega:')) jobs.push(() => bridge(type, id));
+    const extendedIndex = /^(?:tt\d+|tmdb:)/.test(id) ? jobs.length : -1;
+    if (extendedIndex >= 0) jobs.push(() => extended(type, id, { collectWait: 10000 }));
     if (searches.size >= 300) searches.delete(searches.keys().next().value);
-    search = { results: [], expires: 0 };
+    search = { results: [], expires: 0, extendedIndex };
     searches.set(key, search);
     search.done = Promise.all(jobs.map((job, index) => within(Promise.resolve().then(job), 40000)
       .then(result => { search.results[index] = result; }).catch(() => {})))
@@ -83,6 +94,17 @@ async function combinedStreams(type, id, original, bridge = bridgeStreams) {
     try {
       await Promise.race([search.done, new Promise(resolve => { timer = setTimeout(resolve, 18000); })]);
     } finally { clearTimeout(timer); }
+  }
+  // The resolver continues searching after its first response. Read its shared
+  // snapshot on refresh so later sources are visible without restarting it.
+  if (!started && search.extendedIndex >= 0) {
+    if (!search.refresh) {
+      search.refresh = within(Promise.resolve().then(() => extended(type, id,
+        { collectWait: 0, firstWait: 0, grace: 0 })), 3000)
+        .then(result => { if (result) search.results[search.extendedIndex] = result; })
+        .catch(() => {}).finally(() => { search.refresh = null; });
+    }
+    await search.refresh;
   }
   return mergeStreams(search.results);
 }
@@ -114,7 +136,7 @@ async function mountBridge(req, res, pathname, search, original, getMeta) {
       const hints = { ...(body.behaviorHints || {}) };
       delete hints.configurable;
       delete hints.configurationRequired;
-      return send(200, { ...body, version: '2.170.0', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:'])],
+      return send(200, { ...body, version: '2.170.1', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:'])],
         id: 'community.hungrysturdy.cncbridge', name: 'HungrySturdy · 4K HDR',
         description: cleanText(body.description), behaviorHints: hints, logo: undefined, background: undefined });
     }
