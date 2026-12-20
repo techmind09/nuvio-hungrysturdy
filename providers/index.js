@@ -213,7 +213,11 @@ async function runExtraProvider(entry, ctx) {
   );
 }
 
-async function getStreams(type, id) {
+async function getStreams(type, id, onStreams) {
+  const publish = list => {
+    if (Array.isArray(list) && list.length && typeof onStreams === 'function') onStreams(list);
+    return list;
+  };
   const vegaMod = vegamoviesEntry.mod;
   let vegaPromise = Promise.resolve({ streams: [] });
   let extraPromise = Promise.resolve([]);
@@ -236,7 +240,7 @@ async function getStreams(type, id) {
       );
     }
 
-    extraPromise = Promise.allSettled(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx))).then(
+    extraPromise = Promise.allSettled(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx).then(publish))).then(
       (results) =>
         results.flatMap((r) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : []))
     );
@@ -250,12 +254,14 @@ async function getStreams(type, id) {
     }
     extraPromise = invokeWithTimeout(() => resolveContext(type, id), 8000, null).then(async (ctx) => {
       if (!ctx) return [];
-      const results = await Promise.allSettled(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx)));
+      const results = await Promise.allSettled(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx).then(publish)));
       return results.flatMap((r) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : []));
     });
   }
 
-  const [vegaRes, extraStreams] = await Promise.all([vegaPromise, extraPromise]);
+  const [vegaRes, extraStreams] = await Promise.all([
+    vegaPromise.then(result => { publish(result?.streams); return result; }), extraPromise
+  ]);
   const combined = [...((vegaRes && vegaRes.streams) || []), ...(extraStreams || [])];
 
   const seen = new Set();

@@ -65,3 +65,16 @@ test('queued sources can finish after the regular provider deadline', async () =
   });
   assert.equal((await aggregate({ id: '5' })).length, 2);
 });
+
+test('slow Eclipsia searches leave capacity for regular sources', async () => {
+  let release;
+  const pending = new Promise(done => { release = done; });
+  const aggregate = createAggregate({
+    entries: [['ecl1'], ['ecl2'], ['regular']], globalConcurrency: 2,
+    collectWait: 30, search: id => id.startsWith('ecl') ? pending :
+      Promise.resolve([{ url: 'https://example.org/regular' }])
+  });
+  const result = await aggregate({ id: 'lane-test' });
+  assert.equal(result[0].url, 'https://example.org/regular');
+  release([]);
+});

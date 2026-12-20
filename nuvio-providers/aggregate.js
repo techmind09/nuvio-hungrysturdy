@@ -5,8 +5,34 @@ const { resolve, canonicalIdentity } = require('./resolver');
 function createAggregate({ search = resolve, entries = providers, firstWait = 14000,
   grace = 1600, collectWait = 18000, concurrency = 12, eclipsiaConcurrency = 8,
   providerWait = 12000, slowProviderWait = 45000, eclipsiaWait = 180000, searchWindow = 210000,
-  ttl = 90000, emptyTtl = 2000 } = {}) {
+  ttl = 90000, emptyTtl = 2000, globalConcurrency = process.env.RENDER ? 16 : 48 } = {}) {
   const cache = new Map();
+  const queue = [];
+  let running = 0;
+  const active = { regular: 0, eclipsia: 0 };
+  const capacity = Math.max(1, globalConcurrency);
+  const laneLimits = { regular: Math.max(1, Math.ceil(capacity * 0.75)),
+    eclipsia: Math.max(1, Math.floor(capacity * 0.25)) };
+  function pump() {
+    while (running < capacity && queue.length) {
+      const index = queue.findIndex(item => active[item.lane] < laneLimits[item.lane]);
+      if (index < 0) break;
+      const [item] = queue.splice(index, 1);
+      if (Date.now() >= item.deadline) { item.resolve([]); continue; }
+      running++; active[item.lane]++;
+      let timer;
+      Promise.race([
+        Promise.resolve().then(item.task).catch(() => []),
+        new Promise(done => { timer = setTimeout(() => done([]), item.wait); })
+      ]).then(item.resolve).finally(() => {
+        clearTimeout(timer); running--; active[item.lane]--; pump();
+      });
+    }
+  }
+  function schedule(task, wait, deadline, lane) {
+    if (queue.length >= 1000) return Promise.resolve([]);
+    return new Promise(done => { queue.push({ task, wait, deadline, lane, resolve: done }); pump(); });
+  }
   const priority = ['hdhub4u', 'sflix', 'vegamovies', 'rogmovies', 'play4u', 'kmmovies', 'india4movies', 'prmovies', 'eclkarnis', 'eclfyron', 'eclesvyl'];
   const ordered = [...entries].sort(([a], [b]) => {
     const rank = id => { const i = priority.indexOf(id); return i < 0 ? priority.length : i; };
@@ -32,17 +58,15 @@ function createAggregate({ search = resolve, entries = providers, firstWait = 14
       async function worker() {
         while (next < items.length && Date.now() < searchUntil) {
           const { entry, index } = items[next++];
-          let timer;
           try {
-            const streams = await Promise.race([
-              search(entry[0], identity),
-              new Promise(done => { timer = setTimeout(() => done([]), slowSources.has(entry[0]) ? slowProviderWait : wait); })
-            ]);
+            const streams = await schedule(() => search(entry[0], identity),
+              slowSources.has(entry[0]) ? slowProviderWait : wait, searchUntil,
+              entry[0].startsWith('ecl') ? 'eclipsia' : 'regular');
             if (Array.isArray(streams) && streams.length) {
               job.results[index] = streams;
               if (!found) { found = true; notify(); }
             }
-          } catch {} finally { clearTimeout(timer); }
+          } catch {}
         }
       }
       return Array.from({ length: Math.min(limit, items.length) }, worker);

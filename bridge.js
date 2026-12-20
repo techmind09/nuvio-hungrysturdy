@@ -59,6 +59,10 @@ function within(promise, milliseconds) {
     .finally(() => clearTimeout(timer));
 }
 
+function currentStreams(search) {
+  return mergeStreams([...search.results, search.partial]);
+}
+
 async function extendedStreams(type, id, options) {
   if (!/^(?:tt\d+|tmdb:)/.test(id)) return { streams: [] };
   const tmdb = require('./providers/tmdbCatalog');
@@ -78,22 +82,32 @@ async function combinedStreams(type, id, original, bridge = bridgeStreams, exten
   const started = !search;
   if (!search) {
     const jobs = [];
-    if (/^(tt\d+|tmdb:|vega:)/.test(id)) jobs.push(() => original(type, id));
+    let notify;
+    search = { results: [], expires: 0, first: new Promise(resolve => { notify = resolve; }) };
+    const activeSearch = search;
+    if (/^(tt\d+|tmdb:|vega:)/.test(id)) jobs.push(() => original(type, id, streams => {
+      activeSearch.partial = mergeStreams([activeSearch.partial, { streams }]);
+      if (currentStreams(activeSearch).streams.length) notify();
+    }));
     if (!id.startsWith('vega:')) jobs.push(() => bridge(type, id));
     const extendedIndex = /^(?:tt\d+|tmdb:)/.test(id) ? jobs.length : -1;
-    if (extendedIndex >= 0) jobs.push(() => extended(type, id, { collectWait: 10000 }));
+    if (extendedIndex >= 0) jobs.push(() => extended(type, id, { collectWait: 7000 }));
     if (searches.size >= 300) searches.delete(searches.keys().next().value);
-    search = { results: [], expires: 0, extendedIndex };
+    search.extendedIndex = extendedIndex;
     searches.set(key, search);
     search.done = Promise.all(jobs.map((job, index) => within(Promise.resolve().then(job), 40000)
-      .then(result => { search.results[index] = result; }).catch(() => {})))
-      .then(() => { search.expires = Date.now() + (mergeStreams(search.results).streams.length ? 90000 : 10000); });
+      .then(result => {
+        search.results[index] = result;
+        if (currentStreams(search).streams.length) notify();
+      }).catch(() => {})))
+      .then(() => { search.expires = Date.now() + (currentStreams(search).streams.length ? 90000 : 10000); });
   }
-  if (!search.expires && !mergeStreams(search.results).streams.length) {
+  if (!search.expires && !currentStreams(search).streams.length) {
     let timer;
     try {
-      await Promise.race([search.done, new Promise(resolve => { timer = setTimeout(resolve, 18000); })]);
+      await Promise.race([search.done, search.first, new Promise(resolve => { timer = setTimeout(resolve, 14000); })]);
     } finally { clearTimeout(timer); }
+    if (!search.expires && currentStreams(search).streams.length) await within(search.done, 1200);
   }
   // The resolver continues searching after its first response. Read its shared
   // snapshot on refresh so later sources are visible without restarting it.
@@ -106,7 +120,7 @@ async function combinedStreams(type, id, original, bridge = bridgeStreams, exten
     }
     await search.refresh;
   }
-  return mergeStreams(search.results);
+  return currentStreams(search);
 }
 
 async function mountBridge(req, res, pathname, search, original, getMeta) {
@@ -136,7 +150,7 @@ async function mountBridge(req, res, pathname, search, original, getMeta) {
       const hints = { ...(body.behaviorHints || {}) };
       delete hints.configurable;
       delete hints.configurationRequired;
-      return send(200, { ...body, version: '2.170.1', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:'])],
+      return send(200, { ...body, version: '2.170.2', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:'])],
         id: 'community.hungrysturdy.cncbridge', name: 'HungrySturdy · 4K HDR',
         description: cleanText(body.description), behaviorHints: hints, logo: undefined, background: undefined });
     }

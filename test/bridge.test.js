@@ -52,3 +52,16 @@ test('extended sources appear on the first request and update on refresh', async
   assert.deepEqual(first.streams.map(s => s.url), ['https://example.com/first']);
   assert.deepEqual(refreshed.streams.map(s => s.url), ['https://example.com/first', 'https://example.com/later']);
 });
+
+test('a ready original provider is returned while another provider is still running', async () => {
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const original = async (_type, _id, publish) => {
+    publish([{ url: 'https://example.com/early' }]);
+    return pending;
+  };
+  const empty = async () => ({ streams: [] });
+  const result = await combinedStreams('movie', 'vega:progressive-test', original, empty, empty);
+  assert.equal(result.streams[0].url, 'https://example.com/early');
+  finish({ streams: [{ url: 'https://example.com/early' }] });
+});
