@@ -32,6 +32,8 @@ function mount(req, res, pathname, searchParams) {
   const query = new URLSearchParams(searchParams);
   query.delete('__path');
   req.url = path + (query.size ? '?' + query.toString() : '');
+  const tmdb = require('../providers/tmdbCatalog');
+  require('../nuvio-providers/metadata').setContextResolvers(tmdb.getStreamContext, tmdb.getContextForImdb);
   const { server } = require('../nuvio-providers/server');
   active++;
   const release = () => { active--; res.removeListener('close', release); res.removeListener('finish', release); };

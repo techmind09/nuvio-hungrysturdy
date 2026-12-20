@@ -359,9 +359,18 @@ async function getStreamContext(type, id) {
   };
 }
 
+async function getContextForImdb(type, id) {
+  if (!/^tt\d+$/.test(id)) return null;
+  const data = await fetchJson(`${TMDB_BASE}/find/${id}?api_key=${TMDB_API_KEY}&external_source=imdb_id`, 8000);
+  const hit = (type === 'series' ? data?.tv_results : data?.movie_results)?.[0];
+  if (!hit?.id) return null;
+  return getStreamContext(type, `tmdb:${type}:${hit.id}`).then(ctx => ctx && ({ ...ctx, tmdbId: hit.id }));
+}
+
 module.exports = {
   getCatalog,
   getMeta,
   getStreamContext,
+  getContextForImdb,
 };
 
