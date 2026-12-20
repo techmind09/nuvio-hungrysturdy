@@ -4,6 +4,203 @@ const { CATALOG_ROWS } = require('../manifest.js');
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
+const STOP_WORDS = new Set([
+  'the', 'a', 'an', 'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'is', 'are', 'with', 'by',
+]);
+
+const JUNK_VIDEO_RE =
+  /\b(8d\s*audio|ambient\s*music|sleep\s*music|melancholic|melody|soundtrack|ost|bgm|lofi|lo-fi|slowed|reverb|remix|ringtone|theme\s*song|piano\s*cover|guitar\s*cover|full\s*album|jukebox|lyrical|video\s*song|official\s*trailer|teaser\s*trailer|ending\s*explained|movie\s*recap|recap|reaction|whatsapp\s*status|fan\s*edit|mashup)\b/i;
+
+function normalizeTitle(str) {
+  return String(str || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&amp;|&/g, ' and ')
+    .replace(/['’`]/g, '')
+    .replace(/\bpart\s*[-:]?\s*two\b/g, ' 2 ')
+    .replace(/\bpart\s*[-:]?\s*three\b/g, ' 3 ')
+    .replace(/\bpart\s*[-:]?\s*four\b/g, ' 4 ')
+    .replace(/\bpart\s*[-:]?\s*([2-9])\b/g, ' $1 ')
+    .replace(/\bchapter\s*[-:]?\s*([2-9])\b/g, ' $1 ')
+    .replace(/\bvol(?:ume)?\.?\s*([2-9])\b/g, ' $1 ')
+    .replace(/\bii\b/g, '2')
+    .replace(/\biii\b/g, '3')
+    .replace(/\biv\b/g, '4')
+    .replace(/\bv\b/g, '5')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanSearchQuery(title) {
+  return String(title || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\((?:19|20)\d{2}\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[:–—|]/g, ' ')
+    .replace(/['’`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildSearchQueries(title, altTitles = []) {
+  const out = [];
+  const add = (q) => {
+    const c = cleanSearchQuery(q);
+    if (c.length >= 2 && !out.includes(c)) out.push(c);
+  };
+  add(title);
+  const raw = String(title || '');
+  if (raw.includes(':')) {
+    const before = raw.split(':')[0].trim();
+    const after = raw.split(':').slice(1).join(' ').trim();
+    if (before.length >= 4 && before.split(/\s+/).length >= 2) add(before);
+    if (after.length >= 5) add(after);
+  }
+  const noThe = cleanSearchQuery(raw).replace(/^the\s+/i, '').trim();
+  if (noThe.length >= 3) add(noThe);
+  for (const alt of altTitles || []) {
+    if (alt && /[a-z0-9]/i.test(alt)) add(alt);
+  }
+  return out.slice(0, 3);
+}
+
+function stripReleaseJunk(raw) {
+  let s = String(raw || '')
+    .replace(/&#8211;/g, '-')
+    .replace(/&#8217;/g, "'")
+    .replace(/&#038;|&amp;/g, '&')
+    .replace(/^\s*(?:download|watch)\s+/i, '')
+    .replace(/^\s*\[[^\]]{1,35}\]\s*/g, '')
+    .trim();
+  s = s.replace(/\s*\((?:19|20)\d{2}\).*$/i, '');
+  s = s.replace(
+    /\s+(?:2160p|1440p|1080[pi]|720[pi]|480[pi]|360p|4k|uhd|web-?dl|web-?rip|blu-?ray|hdrip|hdtv|hdts|hdcam|hd ?tc|predvd|camrip|dvdrip|remux|hindi|dual[\s-]?audio|multi[\s-]?audio|english|tamil|telugu|malayalam|kannada|punjabi|bengali|marathi|gujarati|uncut|full\s+movie|watch\s+online|season\s*\d+|s\d{1,2}\b|complete|all\s+episodes|esub|x26[45]|hevc|hq\s+dubbed|dubbed)\b.*$/i,
+    ''
+  );
+  s = s.replace(/\s*[|\[].*$/, '');
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+function extractSequelNum(normStr) {
+  const m = /\b([2-9])\b/.exec(normStr);
+  return m ? m[1] : null;
+}
+
+function extractYearNum(raw) {
+  const m = /\b(19\d{2}|20\d{2})\b/.exec(String(raw || ''));
+  return m ? parseInt(m[1], 10) : null;
+}
+
+function scoreTitleMatch(
+  candidateRaw,
+  targetTitles,
+  {
+    targetYear = null,
+    targetType = 'movie',
+    candIsSeries = null,
+    targetImdb = null,
+    candImdb = null,
+    targetSeason = null,
+  } = {}
+) {
+  if (targetImdb && candImdb && targetImdb.toLowerCase() === candImdb.toLowerCase()) {
+    return 220;
+  }
+  const titles = (Array.isArray(targetTitles) ? targetTitles : [targetTitles]).filter(Boolean);
+  if (!titles.length) return 0;
+
+  if (
+    JUNK_VIDEO_RE.test(String(candidateRaw || '')) &&
+    !titles.some((t) => JUNK_VIDEO_RE.test(String(t)))
+  ) {
+    return 0;
+  }
+
+  const normCand = normalizeTitle(stripReleaseJunk(candidateRaw));
+  if (!normCand) return 0;
+  const cWordsAll = normCand.split(' ');
+  const cTokens = cWordsAll.filter((w) => (w.length >= 2 || /^[2-9]$/.test(w)) && !STOP_WORDS.has(w));
+  const cSet = new Set(cTokens);
+  const candSeq = extractSequelNum(normCand);
+
+  let bestScore = 0;
+
+  for (const targetTitle of titles) {
+    const normTarget = normalizeTitle(targetTitle);
+    if (!normTarget) continue;
+
+    const tWordsAll = normTarget.split(' ');
+    const tTokens = tWordsAll.filter((w) => (w.length >= 2 || /^[2-9]$/.test(w)) && !STOP_WORDS.has(w));
+    const tSet = new Set(tTokens);
+    const targetSeq = extractSequelNum(normTarget);
+
+    let score = 0;
+    if (normCand === normTarget) {
+      score = 130;
+    } else if (tWordsAll.length === 1) {
+      // Strict guard for 1-word titles (e.g. "Scene" must NEVER match "Girl/Girl Scene")
+      score = 0;
+    } else if (
+      cWordsAll.length >= 2 &&
+      (normTarget.startsWith(`${normCand} `) || normCand.startsWith(`${normTarget} `))
+    ) {
+      const extraWords = Math.abs(cWordsAll.length - tWordsAll.length);
+      if (extraWords <= 3) score = 85;
+      else score = 55;
+    } else if (tTokens.length >= 2 && cTokens.length >= 2) {
+      const matchedT = tTokens.filter((w) => cSet.has(w)).length;
+      const matchedC = cTokens.filter((w) => tSet.has(w)).length;
+      const recall = matchedT / tTokens.length;
+      const precision = matchedC / cTokens.length;
+      if (recall === 1 && precision >= 0.65) score = 95;
+      else if (recall >= 0.75 && matchedT >= 2 && precision >= 0.65) score = 75;
+      else if (precision === 1 && matchedC >= 2 && recall >= 0.6) score = 70;
+    }
+
+    if (score === 0) continue;
+
+    // Sequel number guard ("Jailer 2" vs "Jailer" -> reject)
+    if (targetSeq && candSeq && targetSeq !== candSeq) score -= 70;
+    else if ((targetSeq && !candSeq) || (!targetSeq && candSeq)) score -= 55;
+
+    if (score > bestScore) bestScore = score;
+  }
+
+  if (bestScore <= 0) return 0;
+
+  // Year guard (exact +45, +-1 year +15, >=2 years diff -> heavy penalty)
+  const tYear = targetYear ? parseInt(String(targetYear).slice(0, 4), 10) : null;
+  const cYear = extractYearNum(candidateRaw);
+  if (tYear && cYear) {
+    const diff = Math.abs(tYear - cYear);
+    if (diff === 0) bestScore += 45;
+    else if (diff === 1) bestScore += 15;
+    else bestScore -= 70;
+  }
+
+  // Media type match
+  if (candIsSeries !== null) {
+    if ((targetType === 'series') === candIsSeries) bestScore += 15;
+    else bestScore -= 30;
+  }
+
+  // Season match for series
+  if (targetType === 'series' && targetSeason) {
+    const sRe = new RegExp(`(?:season\\s*0*${targetSeason}\\b|\\bS0*${targetSeason}\\b)`, 'i');
+    const anyS = /(?:season\s*0*(\d{1,2})\b|\bS0*(\d{1,2})\b)/i.exec(candidateRaw);
+    if (sRe.test(candidateRaw)) bestScore += 25;
+    else if (anyS) {
+      const foundS = parseInt(anyS[1] || anyS[2], 10);
+      if (Number.isFinite(foundS) && foundS !== Number(targetSeason)) bestScore -= 30;
+    }
+  }
+
+  return bestScore;
+}
+
 // ============================================================================
 // 1. FirebaseDomainHelper
 // ============================================================================
@@ -90,7 +287,7 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function retry(fn, attempts = 3, gapMs = 700) {
+async function retry(fn, attempts = 2, gapMs = 500) {
   for (let i = 0; i < attempts; i++) {
     try {
       const out = await fn();
@@ -103,7 +300,7 @@ async function retry(fn, attempts = 3, gapMs = 700) {
   return null;
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -124,8 +321,7 @@ function isCfChallenge(status, headers, body) {
   );
 }
 
-// Optional CF proxy support via env var CF_PROXY_URL (e.g. https://your-worker/?url=)
-async function fetchPage(url, { referer = null, headers = null, timeoutMs = 18000 } = {}) {
+async function fetchPage(url, { referer = null, headers = null, timeoutMs = 11000 } = {}) {
   const reqHeaders = headers || browserHeaders(referer);
   try {
     const res = await fetchWithTimeout(url, { headers: reqHeaders, redirect: 'follow' }, timeoutMs);
@@ -134,14 +330,14 @@ async function fetchPage(url, { referer = null, headers = null, timeoutMs = 1800
       return { ok: true, status: res.status, url: res.url || url, text, headers: res.headers };
     }
   } catch {
-    // fall through to optional proxy
+    // fall through
   }
 
   const cfProxy = process.env.CF_PROXY_URL;
   if (cfProxy) {
     try {
       const proxied = `${cfProxy}${encodeURIComponent(url)}`;
-      const res = await fetchWithTimeout(proxied, { headers: reqHeaders, redirect: 'follow' }, 25000);
+      const res = await fetchWithTimeout(proxied, { headers: reqHeaders, redirect: 'follow' }, 15000);
       const text = await res.text();
       if (res.ok) {
         return { ok: true, status: res.status, url, text, headers: res.headers };
@@ -256,7 +452,7 @@ class Site {
       if (!this.aliases.includes(this.host)) this.aliases.push(this.host);
       this.base = parsed.origin;
     } catch {
-      // Retain the last working domain when the domain feed is malformed.
+      // keep existing domain
     }
   }
 }
@@ -402,6 +598,21 @@ function parseCards(site, html) {
     }
   });
 
+  // Fallback WordPress search cards
+  if (!out.length) {
+    $('article h2 a[href], article h3 a[href], .blog-items a[href]').each((_, el) => {
+      const a = $(el);
+      const href = (a.attr('href') || '').trim();
+      const title = (a.attr('title') || a.text() || '').trim();
+      if (!href || !title) return;
+      const item = toMetaPreview(site, title, href, null, null);
+      if (item && !seen.has(item._url)) {
+        seen.add(item._url);
+        out.push(item);
+      }
+    });
+  }
+
   return out;
 }
 
@@ -415,9 +626,9 @@ async function catalogPage(site, path, page = 1) {
       : `${site.base}/${path}/`;
 
   const res = await retry(
-    () => fetchPage(url, { referer: `${site.base}/`, timeoutMs: 15000 }),
+    () => fetchPage(url, { referer: `${site.base}/`, timeoutMs: 12000 }),
     2,
-    600
+    500
   );
   if (!res) return [];
   return parseCards(site, res.text);
@@ -430,12 +641,12 @@ async function tsSearch(site, query, page = 1) {
       const r = await fetchWithTimeout(
         url,
         { headers: browserHeaders(`${site.base}/search.html?q=${encodeURIComponent(query)}`) },
-        12000
+        8000
       );
       return r && r.ok ? await r.text() : null;
     },
-    3,
-    600
+    2,
+    400
   );
 
   if (!text) return [];
@@ -461,6 +672,13 @@ async function tsSearch(site, query, page = 1) {
     if (item) out.push(item);
   }
   return out;
+}
+
+async function wpSearch(site, query) {
+  const url = `${site.base}/?s=${encodeURIComponent(query)}`;
+  const res = await fetchPage(url, { referer: `${site.base}/`, timeoutMs: 8000 });
+  if (!res) return [];
+  return parseCards(site, res.text);
 }
 
 // ============================================================================
@@ -556,7 +774,7 @@ async function fetchDrivePage(url) {
   const cached = drivePageCache.get(url);
   if (cached && Date.now() - cached.ts < 10 * 60 * 1000) return cached.data;
 
-  const res = await fetchPage(url, { referer: 'https://nexdrive.beer/', timeoutMs: 14000 });
+  const res = await fetchPage(url, { referer: 'https://nexdrive.beer/', timeoutMs: 10000 });
   if (!res) return null;
   if (/file (is )?deleted|not found/i.test(res.text)) return null;
 
@@ -622,7 +840,7 @@ async function addServer(out, name, href) {
 }
 
 async function vcloudTarget(url) {
-  const first = await fetchPage(url, { headers: vcloudHeaders(null), timeoutMs: 15000 });
+  const first = await fetchPage(url, { headers: vcloudHeaders(null), timeoutMs: 10000 });
   if (!first) return null;
   const base = originOf(first.url);
 
@@ -642,7 +860,7 @@ async function vcloudTarget(url) {
     const hop = ($('div.main h4 a').first().attr('href') || '').trim();
     if (!hop) return null;
     const hopUrl = hop.startsWith('http') ? hop : `${base}${hop}`;
-    const hopRes = await fetchPage(hopUrl, { headers: vcloudHeaders(base), timeoutMs: 15000 });
+    const hopRes = await fetchPage(hopUrl, { headers: vcloudHeaders(base), timeoutMs: 10000 });
     if (!hopRes) return null;
     const mh = tokenRe.exec(hopRes.text);
     if (mh) target = decodeDoubleBase64(mh[1]);
@@ -656,7 +874,7 @@ async function vcloudServers(url) {
   if (!target) return [];
   const page = await fetchPage(target, {
     headers: vcloudHeaders(originOf(target)),
-    timeoutMs: 15000,
+    timeoutMs: 10000,
   });
   if (!page) return [];
 
@@ -688,7 +906,7 @@ async function vcloudServers(url) {
 
 async function hubcloudServers(url) {
   try {
-    const res = await fetchWithTimeout(url, { headers: browserHeaders() }, 15000);
+    const res = await fetchWithTimeout(url, { headers: browserHeaders() }, 10000);
     if (!res || !res.ok) return [];
     const html = await res.text();
     const finalUrl = res.url || url;
@@ -707,7 +925,7 @@ async function hubcloudServers(url) {
     if (!generate) return [];
 
     const genUrl = generate.startsWith('http') ? generate : `${originOf(finalUrl)}${generate}`;
-    const genRes = await fetchWithTimeout(genUrl, { headers: browserHeaders(finalUrl) }, 15000);
+    const genRes = await fetchWithTimeout(genUrl, { headers: browserHeaders(finalUrl) }, 10000);
     if (!genRes || !genRes.ok) return [];
     const genHtml = await genRes.text();
     const $g = cheerio.load(genHtml);
@@ -753,7 +971,7 @@ async function vegadriveSkydrop(url) {
     const pageRes = await fetchWithTimeout(
       url,
       { headers: browserHeaders('https://nexdrive.beer/') },
-      12000
+      9000
     );
     if (!pageRes) return null;
     const base = originOf(pageRes.url || url);
@@ -777,7 +995,7 @@ async function vegadriveSkydrop(url) {
           cookieHeader() ? { Cookie: cookieHeader() } : {}
         ),
       },
-      12000
+      9000
     );
     if (!gateRes || gateRes.status !== 200) return null;
     collectCookies(gateRes, jar);
@@ -787,7 +1005,7 @@ async function vegadriveSkydrop(url) {
     if (!prepMatch) return null;
     const prepareUrl = prepMatch[1].replace(/\\\//g, '/');
 
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       const r = await fetchWithTimeout(
         prepareUrl,
         {
@@ -796,13 +1014,13 @@ async function vegadriveSkydrop(url) {
             ...(cookieHeader() ? { Cookie: cookieHeader() } : {}),
           }),
         },
-        12000
+        9000
       );
       if (!r) return null;
       collectCookies(r, jar);
       const parsed = await r.json().catch(() => null);
       if (r.status === 200 && (!parsed || parsed.ready !== true)) {
-        await sleep(Math.min((parsed && parsed.retry_after_ms) || 2500, 3000));
+        await sleep(Math.min((parsed && parsed.retry_after_ms) || 1800, 2000));
         continue;
       }
       if (r.status !== 200) return null;
@@ -818,7 +1036,7 @@ async function vegadriveSkydrop(url) {
             ...(cookieHeader() ? { Cookie: cookieHeader() } : {}),
           }),
         },
-        12000
+        9000
       );
       if (!r) return null;
       const parsed = await r.json().catch(() => null);
@@ -827,7 +1045,7 @@ async function vegadriveSkydrop(url) {
         return { name: 'V-Drive', url: link, headers: {} };
       }
       if (r.status !== 202) return null;
-      await sleep(Math.min((parsed && parsed.retry_after_ms) || 2500, 3000));
+      await sleep(Math.min((parsed && parsed.retry_after_ms) || 1800, 2000));
     }
   } catch {
     return null;
@@ -837,7 +1055,7 @@ async function vegadriveSkydrop(url) {
 
 async function fastdlDirect(url) {
   try {
-    const res = await fetchWithTimeout(url, { headers: browserHeaders() }, 12000);
+    const res = await fetchWithTimeout(url, { headers: browserHeaders() }, 9000);
     if (!res || !res.ok) return null;
     const text = await res.text();
     const reurl =
@@ -877,7 +1095,7 @@ async function filepressTask(id, method, base) {
         }),
         body: JSON.stringify({ captchaValue: '', id, method }),
       },
-      15000
+      9000
     );
     if (!res || !res.ok) return null;
     const parsed = await res.json();
@@ -901,7 +1119,7 @@ async function filepressFinal(taskId, base) {
         }),
         body: JSON.stringify({ captchaValue: null, id: taskId, method: 'indexDownlaod' }),
       },
-      18000
+      10000
     );
     if (!res || !res.ok) return null;
     const parsed = await res.json();
@@ -935,14 +1153,14 @@ async function gofileDirect(url) {
   if (!code) return null;
   try {
     const api = 'https://api.gofile.io';
-    const accRes = await fetchWithTimeout(`${api}/accounts`, { method: 'POST' }, 10000);
+    const accRes = await fetchWithTimeout(`${api}/accounts`, { method: 'POST' }, 8000);
     const accJson = await accRes.json();
     const token = accJson && accJson.data && accJson.data.token;
     if (!token) return null;
 
     let wt = null;
     try {
-      const jsText = await (await fetchWithTimeout(`${api}/dist/js/global.js`, {}, 10000)).text();
+      const jsText = await (await fetchWithTimeout(`${api}/dist/js/global.js`, {}, 7000)).text();
       wt = (/appdata\.wt\s*=\s*["']([^"']+)["']/.exec(jsText) || [])[1] || null;
     } catch {
       wt = null;
@@ -952,7 +1170,7 @@ async function gofileDirect(url) {
     const cRes = await fetchWithTimeout(
       contentUrl,
       { headers: { Authorization: `Bearer ${token}` } },
-      12000
+      9000
     );
     const cJson = await cRes.json();
     const children = cJson && cJson.data && cJson.data.children;
@@ -981,7 +1199,7 @@ async function gpdlDirect(url) {
       const res = await fetchWithTimeout(
         cur,
         { headers: browserHeaders(), redirect: 'manual' },
-        10000
+        8000
       );
       const loc = res.headers.get('location');
       if (!loc || res.status < 301 || res.status > 308) break;
@@ -1044,7 +1262,7 @@ async function isAlive(url, headers = {}) {
     const res = await fetchWithTimeout(
       url,
       { headers: browserHeaders(null, { ...headers, Range: 'bytes=0-1023' }), redirect: 'follow' },
-      6000
+      4500
     );
     const ok = res.status >= 200 && res.status < 400;
     if (ok) verifiedUrls.add(url);
@@ -1222,9 +1440,9 @@ async function fetchDetailByUrl(rawUrl) {
 
   const reqPromise = (async () => {
     const res = await retry(
-      () => fetchPage(liveUrl, { referer: `${site.base}/`, timeoutMs: 18000 }),
+      () => fetchPage(liveUrl, { referer: `${site.base}/`, timeoutMs: 12000 }),
       2,
-      600
+      400
     );
     if (!res) return null;
 
@@ -1331,89 +1549,105 @@ async function extractStreamsFromGroups(groups, episodeNum = null) {
   return streams.map(({ _quality, ...rest }) => rest);
 }
 
-// ============================================================================
-// 8. Cinemeta IMDb Lookup (for Nuvio native tt... IDs)
-// ============================================================================
-function normalizeForMatch(str) {
-  return String(str || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+function groupsFromDetail(detail, type, seasonNum) {
+  if (type === 'series' || seasonNum !== null) {
+    if (detail.seasons.length > 0) {
+      const matchedSeason =
+        seasonNum !== null ? detail.seasons.find((s) => s.number === seasonNum) : detail.seasons[0];
+      return matchedSeason ? matchedSeason.groups : [];
+    }
+    return detail.movieGroups;
+  }
+  return detail.movieGroups.length > 0
+    ? detail.movieGroups
+    : detail.seasons[0]
+      ? detail.seasons[0].groups
+      : [];
 }
 
-async function resolveImdbToDetail(type, imdbId, seasonNum = null) {
-  const cinemetaType = type === 'series' ? 'series' : 'movie';
-  let meta = null;
-  try {
-    const r = await fetchWithTimeout(
-      `https://v3-cinemeta.strem.io/meta/${cinemetaType}/${imdbId}.json`,
-      {},
-      8000
-    );
-    if (r && r.ok) {
-      const j = await r.json();
-      meta = j && j.meta;
-    }
-  } catch {
-    return null;
-  }
-  if (!meta || !meta.name) return null;
-
-  const targetTitle = meta.name;
-  const targetYear = meta.year ? String(meta.year).slice(0, 4) : null;
+// ============================================================================
+// 8. Title-First Multi-Site Matching (Works for ANY title, TMDB or IMDb)
+// ============================================================================
+async function getStreamsForTitle(
+  { type = 'movie', title, altTitles = [], year = null, imdbId = null, season = null, episode = null },
+  trace = null
+) {
+  const allTargets = [title, ...(altTitles || [])].filter(Boolean);
+  if (!allTargets.length) return [];
 
   await refreshDomains();
-  const [vegaHits, rogHits] = await Promise.all([
-    tsSearch(VEGA, targetTitle, 1),
-    tsSearch(ROG, targetTitle, 1),
-  ]);
+  const queries = buildSearchQueries(title, altTitles);
+  if (trace) {
+    trace.domains = [VEGA.base, ROG.base];
+    trace.queries = queries;
+  }
 
-  const seen = new Set();
-  const candidates = [...vegaHits, ...rogHits].filter((c) => {
-    if (seen.has(c._url)) return false;
-    seen.add(c._url);
-    return true;
-  });
-  if (!candidates.length) return null;
-
-  const normTarget = normalizeForMatch(targetTitle);
-  const scored = candidates.map((c) => {
-    const normCand = normalizeForMatch(c.name);
-    let score = 0;
-    if (normCand === normTarget) score += 100;
-    else if (normCand.includes(normTarget) || normTarget.includes(normCand)) score += 60;
-
-    if (targetYear && c._rawTitle && c._rawTitle.includes(targetYear)) score += 30;
-    if (type === 'series' && c.type === 'series') score += 20;
-    if (type === 'movie' && c.type === 'movie') score += 20;
-    if (seasonNum && new RegExp(`season\\s*0*${seasonNum}\\b|\\bS0*${seasonNum}\\b`, 'i').test(c._rawTitle || '')) {
-      score += 25;
+  // 1. Search VegaMovies & RogMovies via Typesense for primary query (+ 2nd variant if needed)
+  const candMap = new Map();
+  const addItems = (list) => {
+    for (const c of list || []) {
+      if (c && c._url && !candMap.has(c._url)) candMap.set(c._url, c);
     }
-    return { item: c, score };
-  });
+  };
 
-  scored.sort((a, b) => b.score - a.score);
-  const top = scored.slice(0, 4);
+  const tsPrimary = await Promise.all(ALL_SITES.map((s) => tsSearch(s, queries[0], 1)));
+  tsPrimary.forEach(addItems);
 
-  let fallbackDetail = null;
-  for (const { item } of top) {
+  const scoreAll = () =>
+    [...candMap.values()]
+      .map((c) => ({
+        item: c,
+        score: scoreTitleMatch(c._rawTitle || c.name, allTargets, {
+          targetYear: year,
+          targetType: type,
+          candIsSeries: c.type === 'series',
+          targetSeason: season,
+        }),
+      }))
+      .sort((a, b) => b.score - a.score);
+
+  let ranked = scoreAll();
+
+  // 2. If Typesense missed or gave low score, try 2nd query variant + WordPress /?s= fallback
+  if (!ranked.length || ranked[0].score < 85) {
+    const extraJobs = [];
+    if (queries[1]) {
+      extraJobs.push(...ALL_SITES.map((s) => tsSearch(s, queries[1], 1)));
+    }
+    extraJobs.push(...ALL_SITES.map((s) => wpSearch(s, queries[0])));
+    const extraRes = await Promise.all(extraJobs);
+    extraRes.forEach(addItems);
+    ranked = scoreAll();
+  }
+
+  const good = ranked.filter((x) => x.score >= 70).slice(0, 3);
+  if (trace) {
+    trace.searchHits = candMap.size;
+    trace.topCandidates = ranked.slice(0, 3).map((x) => `${x.item._rawTitle || x.item.name} [${x.score}]`);
+  }
+  if (!good.length) return [];
+
+  // 3. Fetch top candidate details, reject mismatched IMDb IDs, extract streams
+  for (const { item } of good) {
     const detail = await fetchDetailByUrl(item._url);
     if (!detail) continue;
-    if (detail.imdbId && detail.imdbId.toLowerCase() === imdbId.toLowerCase()) {
-      return detail;
+
+    // If both have IMDb IDs and they disagree, skip wrong movie
+    if (imdbId && detail.imdbId && detail.imdbId.toLowerCase() !== imdbId.toLowerCase()) {
+      continue;
     }
-    if (
-      !detail.imdbId &&
-      normalizeForMatch(detail.title.replace(/\s*\(\d{4}\).*$/, '')) === normTarget &&
-      (!targetYear || String(detail.year) === targetYear) &&
-      detail.isSeries === (type === 'series')
-    ) {
-      fallbackDetail ||= detail;
+
+    const groups = groupsFromDetail(detail, type, season);
+    if (!groups.length) continue;
+
+    const streams = await extractStreamsFromGroups(groups, episode);
+    if (streams.length > 0) {
+      if (trace) trace.matched = detail.title;
+      return streams;
     }
   }
 
-  return fallbackDetail;
+  return [];
 }
 
 // ============================================================================
@@ -1555,51 +1789,50 @@ async function getMeta(type, id) {
 }
 
 async function getStreams(type, id) {
-  let detail = null;
-  let seasonNum = null;
-  let episodeNum = null;
-
   if (id.startsWith('vega:')) {
     const decoded = decodeVegaId(id);
     if (!decoded) return { streams: [] };
-    seasonNum = decoded.season;
-    episodeNum = decoded.episode;
-    detail = await fetchDetailByUrl(decoded.url);
-  } else if (id.startsWith('tt')) {
+    const detail = await fetchDetailByUrl(decoded.url);
+    if (!detail) return { streams: [] };
+    const groups = groupsFromDetail(detail, type, decoded.season);
+    if (!groups.length) return { streams: [] };
+    const streams = await extractStreamsFromGroups(groups, decoded.episode);
+    return { streams };
+  }
+
+  if (id.startsWith('tt')) {
     const parts = id.split(':');
     const imdbId = parts[0];
-    seasonNum = parts[1] ? parseInt(parts[1], 10) : null;
-    episodeNum = parts[2] ? parseInt(parts[2], 10) : null;
-    detail = await resolveImdbToDetail(type, imdbId, seasonNum);
-  }
-
-  if (!detail) return { streams: [] };
-
-  let targetGroups = [];
-  if (type === 'series' || seasonNum !== null) {
-    if (detail.seasons.length > 0) {
-      const matchedSeason =
-        seasonNum !== null ? detail.seasons.find((s) => s.number === seasonNum) : detail.seasons[0];
-      targetGroups = matchedSeason ? matchedSeason.groups : [];
-    } else {
-      targetGroups = detail.movieGroups;
+    const season = parts[1] ? parseInt(parts[1], 10) : null;
+    const episode = parts[2] ? parseInt(parts[2], 10) : null;
+    try {
+      const r = await fetchWithTimeout(
+        `https://v3-cinemeta.strem.io/meta/${type === 'series' ? 'series' : 'movie'}/${imdbId}.json`,
+        {},
+        7000
+      );
+      if (r && r.ok) {
+        const meta = (await r.json())?.meta;
+        if (meta && meta.name) {
+          const streams = await getStreamsForTitle({
+            type,
+            title: meta.name,
+            year: meta.year ? String(meta.year).slice(0, 4) : null,
+            imdbId,
+            season,
+            episode,
+          });
+          return { streams };
+        }
+      }
+    } catch {
+      return { streams: [] };
     }
-  } else {
-    targetGroups =
-      detail.movieGroups.length > 0
-        ? detail.movieGroups
-        : detail.seasons[0]
-          ? detail.seasons[0].groups
-          : [];
   }
 
-  if (!targetGroups.length) return { streams: [] };
-
-  const streams = await extractStreamsFromGroups(targetGroups, episodeNum);
-  return { streams };
+  return { streams: [] };
 }
 
-// Multi-server aggregator (HDHub4u & future providers) ke liye metadata context
 async function getStreamContext(id) {
   const decoded = decodeVegaId(id);
   if (!decoded) return null;
@@ -1614,8 +1847,10 @@ async function getStreamContext(id) {
 }
 
 module.exports = {
+  name: 'VegaMovies',
   getCatalog,
   getMeta,
   getStreams,
+  getStreamsForTitle,
   getStreamContext,
 };
