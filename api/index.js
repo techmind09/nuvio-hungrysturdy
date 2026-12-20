@@ -1,5 +1,5 @@
 const { manifest } = require('../manifest.js');
-const { combinedManifest, externalCatalog, externalMeta } = require('../external-catalog');
+const { combinedManifest, externalCatalog, externalMeta, catalogStatus } = require('../external-catalog');
 
 let provider;
 try {
@@ -93,6 +93,7 @@ module.exports = async function handler(req, res) {
           addon: manifest.name,
           version: manifest.version,
           catalogs: liveManifest.catalogs.length,
+          catalogIntegration: catalogStatus(),
           manifestUrl: `${proto}://${host}/manifest.json`,
           modules: typeof getStatus === 'function' ? getStatus() : null,
         },

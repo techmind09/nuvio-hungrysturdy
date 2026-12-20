@@ -1,5 +1,5 @@
 const PREFIX = 'scp_';
-let cached, pending, retryAfter = 0;
+let cached, pending, retryAfter = 0, lastError = null;
 
 function configuredManifest() {
   try {
@@ -23,7 +23,7 @@ async function fetchJson(url) {
     if (!location || hop === 3) throw Error('Invalid catalog redirect');
     url = new URL(location, target);
   }
-  if (!response.ok) throw Error('Catalog upstream unavailable');
+  if (!response.ok) throw Error('HTTP_' + response.status);
   return response.json();
 }
 
@@ -34,9 +34,12 @@ async function catalogManifest() {
   if (retryAfter > Date.now()) return cached?.value || null;
   if (!pending) pending = fetchJson(url).then(value => {
     if (!Array.isArray(value.catalogs)) throw Error('Invalid catalog manifest');
+    lastError = null;
     cached = { value, until: Date.now() + 600000 };
     return value;
-  }).catch(() => {
+  }).catch(error => {
+    const code = error.cause?.code || error.code || error.message;
+    lastError = /^[A-Z0-9_]{1,60}$/.test(code || '') ? code : 'UPSTREAM_ERROR';
     retryAfter = Date.now() + 30000;
     return cached?.value || null;
   }).finally(() => { pending = null; });
@@ -72,4 +75,8 @@ async function externalMeta(type, id) {
   catch { return null; }
 }
 
-module.exports = { combinedManifest, externalCatalog, externalMeta, configuredManifest };
+function catalogStatus() {
+  return { configured: !!configuredManifest(), catalogs: cached?.value.catalogs.length || 0, error: lastError };
+}
+
+module.exports = { combinedManifest, externalCatalog, externalMeta, configuredManifest, catalogStatus };
