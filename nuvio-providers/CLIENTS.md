@@ -2,6 +2,8 @@
 
 **Streams** combines available results in one Nuvio entry. **Providers** lists individually selectable entries. Both use the same HTTPS resolver. Enabling both can duplicate results.
 
+For mobile speed, enable HungrySturdy Streams and disable HungrySturdy Providers. Streams returns the first available results while other searches continue on the server. Refreshing a title can reveal additional results. Individual providers remain available when you need to select one explicitly. Availability depends on the title and upstream services.
+
 ### PC · HungrySturdy Streams
 
 ```text
