@@ -1,4 +1,5 @@
 const BRAND = /CNCVerse\s*Bridge(?:\s*[·•-]\s*4K HDR Movies)?/gi;
+const searches = new Map();
 
 function upstreamUrl() {
   try {
@@ -23,7 +24,70 @@ function cleanStream(stream) {
   return copy;
 }
 
-async function mountBridge(req, res, pathname, search) {
+async function bridgeStreams(type, id) {
+  const root = upstreamUrl();
+  if (!root || !/^(tt\d+|(?:tmdb|cnc|tvdb|mal|kitsu|tvmaze|anilist|anidb):)/.test(id)) return { streams: [] };
+  try {
+    const url = new URL(`stream/${type}/${encodeURIComponent(id)}.json`, new URL('.', root));
+    const response = await fetch(url, { signal: AbortSignal.timeout(25000), redirect: 'error' });
+    if (!response.ok) return { streams: [] };
+    const body = await response.json();
+    return { streams: Array.isArray(body.streams) ? body.streams.filter(s => s && !isDonation(s)).map(cleanStream) : [] };
+  } catch { return { streams: [] }; }
+}
+
+function mergeStreams(results) {
+  const seen = new Set(), streams = [];
+  for (const result of results) {
+    if (!Array.isArray(result?.streams)) continue;
+    for (const stream of result.streams) {
+      if (!stream || isDonation(stream)) continue;
+      const target = stream.url || stream.infoHash || stream.externalUrl || stream.ytId;
+      if (!target) continue;
+      const key = JSON.stringify([target, stream.behaviorHints?.proxyHeaders || null]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      streams.push(stream);
+    }
+  }
+  return { streams };
+}
+
+function within(promise, milliseconds) {
+  let timer;
+  return Promise.race([promise, new Promise(resolve => { timer = setTimeout(resolve, milliseconds); })])
+    .finally(() => clearTimeout(timer));
+}
+
+async function combinedStreams(type, id, original, bridge = bridgeStreams) {
+  if (!['movie', 'series'].includes(type)) return { streams: [] };
+  const key = type + ':' + id;
+  let search = searches.get(key);
+  if (search && search.expires && search.expires <= Date.now()) {
+    searches.delete(key);
+    search = null;
+  }
+  if (!search) {
+    const jobs = [];
+    if (/^(tt\d+|tmdb:|vega:)/.test(id)) jobs.push(() => original(type, id));
+    if (!id.startsWith('vega:')) jobs.push(() => bridge(type, id));
+    if (searches.size >= 300) searches.delete(searches.keys().next().value);
+    search = { results: [], expires: 0 };
+    searches.set(key, search);
+    search.done = Promise.all(jobs.map((job, index) => within(Promise.resolve().then(job), 40000)
+      .then(result => { search.results[index] = result; }).catch(() => {})))
+      .then(() => { search.expires = Date.now() + (mergeStreams(search.results).streams.length ? 90000 : 10000); });
+  }
+  if (!search.expires && !mergeStreams(search.results).streams.length) {
+    let timer;
+    try {
+      await Promise.race([search.done, new Promise(resolve => { timer = setTimeout(resolve, 18000); })]);
+    } finally { clearTimeout(timer); }
+  }
+  return mergeStreams(search.results);
+}
+
+async function mountBridge(req, res, pathname, search, original, getMeta) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -36,6 +100,12 @@ async function mountBridge(req, res, pathname, search) {
     return send(404, {});
   }
   try {
+    const streamRoute = /^\/stream\/(movie|series)\/(.+)\.json$/.exec(route);
+    if (streamRoute) return send(200, await combinedStreams(streamRoute[1], decodeURIComponent(streamRoute[2]), original));
+    const localMeta = /^\/meta\/(movie|series)\/(.+)\.json$/.exec(route);
+    if (localMeta && decodeURIComponent(localMeta[2]).startsWith('vega:')) {
+      return send(200, await getMeta(localMeta[1], decodeURIComponent(localMeta[2])));
+    }
     const url = route === '/manifest.json' ? root : new URL(route.slice(1) + search, new URL('.', root));
     const response = await fetch(url, { signal: AbortSignal.timeout(45000), redirect: 'error' });
     if (!response.ok) return send(502, { error: 'Bridge upstream unavailable' });
@@ -44,7 +114,8 @@ async function mountBridge(req, res, pathname, search) {
       const hints = { ...(body.behaviorHints || {}) };
       delete hints.configurable;
       delete hints.configurationRequired;
-      return send(200, { ...body, id: 'community.hungrysturdy.cncbridge', name: 'HungrySturdy · 4K HDR',
+      return send(200, { ...body, version: '2.170.0', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:'])],
+        id: 'community.hungrysturdy.cncbridge', name: 'HungrySturdy · 4K HDR',
         description: cleanText(body.description), behaviorHints: hints, logo: undefined, background: undefined });
     }
     if (Array.isArray(body.streams)) body.streams = body.streams.filter(s => s && !isDonation(s)).map(cleanStream);
@@ -52,4 +123,4 @@ async function mountBridge(req, res, pathname, search) {
   } catch { return send(502, { error: 'Bridge upstream unavailable' }); }
 }
 
-module.exports = { mountBridge, cleanStream, isDonation, upstreamUrl };
+module.exports = { mountBridge, cleanStream, isDonation, upstreamUrl, combinedStreams };

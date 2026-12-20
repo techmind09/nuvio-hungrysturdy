@@ -104,6 +104,8 @@ Choose [HungrySturdy Streams or HungrySturdy Providers](./nuvio-providers/CLIENT
 
 Install `https://nuvio-hungrysturdy.onrender.com/bridge/manifest.json` in Nuvio or Stremio for the separate 4K HDR bridge on PC and mobile. The bridge forwards stream, metadata and subtitle requests, removes donation cards and replaces the CNCVerse Bridge display label. Playback URLs and headers stay unchanged.
 
+Both the main addon and the 4K HDR bridge now include original HungrySturdy and bridge stream results for supported movie and series IDs. Duplicate playback links with identical headers are removed. Catalogs remain on the main addon.
+
 For self-hosting, set `CNCVERSE_BRIDGE_MANIFEST_URL` to the configured CNCVerse manifest URL in the hosting environment. Keep that URL private. Stream availability depends on the upstream service.
 
 Version 1.4.10 improves combined source collection and the Eclipsia search queue. Streams collects results for up to 18 seconds on the first request. Additional searches continue on the hosted service, and refreshing can reveal later results.

@@ -78,7 +78,7 @@ module.exports = async function handler(req, res) {
     if (pathname.startsWith('/bridge/')) {
       const query = new URLSearchParams(urlObj.searchParams);
       query.delete('__path');
-      return require('../bridge').mountBridge(req, res, pathname, query.size ? '?' + query.toString() : '');
+      return require('../bridge').mountBridge(req, res, pathname, query.size ? '?' + query.toString() : '', getStreams, getMeta);
     }
     if (pathname.startsWith('/manifest.json/')) {
       pathname = pathname.slice('/manifest.json'.length);
@@ -155,8 +155,8 @@ module.exports = async function handler(req, res) {
     if (streamMatch) {
       const type = safeDecode(streamMatch[1]);
       const id = safeDecode(streamMatch[2]);
-      const result = await getStreams(type, id);
-      return sendJson(res, 200, result, 180, isHead);
+      const result = await require('../bridge').combinedStreams(type, id, getStreams);
+      return sendJson(res, 200, result, result.streams.length ? 180 : 0, isHead);
     }
 
     // 5. Debug (/debug/movie/tt0816692.json OR /debug/movie/title:Jailer%202|2026.json)
