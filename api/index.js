@@ -108,7 +108,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, manifest, 3600, isHead);
     }
 
-    // 2. Catalog: /catalog/:type/:id.json OR /catalog/:type/:id/:extra.json
+    // 2. Catalog
     const catalogMatch = /^\/catalog\/([^/]+)\/([^/]+?)(?:\/([^/]+))?\.json$/.exec(pathname);
     if (catalogMatch) {
       const type = safeDecode(catalogMatch[1]);
@@ -131,7 +131,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, result, extra.search ? 120 : 600, isHead);
     }
 
-    // 3. Meta: /meta/:type/:id.json
+    // 3. Meta
     const metaMatch = /^\/meta\/([^/]+)\/(.+)\.json$/.exec(pathname);
     if (metaMatch) {
       const type = safeDecode(metaMatch[1]);
@@ -140,7 +140,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, result, 600, isHead);
     }
 
-    // 4. Stream: /stream/:type/:id.json
+    // 4. Stream
     const streamMatch = /^\/stream\/([^/]+)\/(.+)\.json$/.exec(pathname);
     if (streamMatch) {
       const type = safeDecode(streamMatch[1]);
@@ -149,7 +149,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, result, 180, isHead);
     }
 
-    // 5. Debug: /debug/:type/:id.json
+    // 5. Debug (/debug/movie/tt0816692.json OR /debug/movie/title:Jailer%202|2026.json)
     const debugMatch = /^\/debug\/([^/]+)\/(.+)\.json$/.exec(pathname);
     if (debugMatch) {
       if (typeof debugStreams !== 'function') {
@@ -157,7 +157,7 @@ module.exports = async function handler(req, res) {
           res,
           500,
           {
-            error: 'debugStreams is not exported from provider/index.js',
+            error: 'debugStreams is not exported from providers/index.js',
             exportsFound: Object.keys(provider || {}),
           },
           0,
