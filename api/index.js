@@ -71,6 +71,10 @@ module.exports = async function handler(req, res) {
     if (pathname.length > 1 && pathname.endsWith('/')) {
       pathname = pathname.slice(0, -1);
     }
+
+    if (pathname === '/hungrysturdy' || pathname.startsWith('/hungrysturdy/')) {
+      return require('./hungry').mount(req, res, pathname, urlObj.searchParams);
+    }
     if (pathname.startsWith('/manifest.json/')) {
       pathname = pathname.slice('/manifest.json'.length);
     }
