@@ -63,6 +63,18 @@ function currentStreams(search) {
   return mergeStreams([...search.results, search.partial]);
 }
 
+async function refreshExtended(search, type, id, extended) {
+  if (search.extendedIndex < 0) return;
+  if (!search.refresh) {
+    search.refresh = within(Promise.resolve().then(() => extended(type, id,
+      { collectWait: 0, firstWait: 0, grace: 0 })), 3000)
+      .then(result => {
+        if (result) search.results[search.extendedIndex] = mergeStreams([search.results[search.extendedIndex], result]);
+      }).catch(() => {}).finally(() => { search.refresh = null; });
+  }
+  await search.refresh;
+}
+
 async function extendedStreams(type, id, options) {
   if (!/^(?:tt\d+|tmdb:)/.test(id)) return { streams: [] };
   const tmdb = require('./providers/tmdbCatalog');
@@ -99,11 +111,13 @@ async function combinedStreams(type, id, original, bridge = bridgeStreams, exten
     searches.set(key, search);
     search.done = Promise.all(jobs.map((job, index) => within(Promise.resolve().then(job), 40000)
       .then(result => {
-        search.results[index] = result;
+        search.results[index] = index === extendedIndex ? mergeStreams([search.results[index], result]) : result;
         if (currentStreams(search).streams.length) notify();
       }).catch(() => {})))
       .then(() => { search.expires = Date.now() + (currentStreams(search).streams.length ? 90000 : 10000); });
   }
+  // Check the shared cache before waiting on an already-running search.
+  if (!started) await refreshExtended(search, type, id, extended);
   if (!search.expires && !currentStreams(search).streams.length) {
     let timer;
     try {
@@ -111,17 +125,8 @@ async function combinedStreams(type, id, original, bridge = bridgeStreams, exten
     } finally { clearTimeout(timer); }
     if (!search.expires && currentStreams(search).streams.length) await within(search.done, 1200);
   }
-  // The resolver continues searching after its first response. Read its shared
-  // snapshot on refresh so later sources are visible without restarting it.
-  if (!started && search.extendedIndex >= 0) {
-    if (!search.refresh) {
-      search.refresh = within(Promise.resolve().then(() => extended(type, id,
-        { collectWait: 0, firstWait: 0, grace: 0 })), 3000)
-        .then(result => { if (result) search.results[search.extendedIndex] = result; })
-        .catch(() => {}).finally(() => { search.refresh = null; });
-    }
-    await search.refresh;
-  }
+  // Results can arrive after the initial collection window while other jobs run.
+  if (started && !currentStreams(search).streams.length) await refreshExtended(search, type, id, extended);
   return currentStreams(search);
 }
 
@@ -152,7 +157,7 @@ async function mountBridge(req, res, pathname, search, original, getMeta) {
       const hints = { ...(body.behaviorHints || {}) };
       delete hints.configurable;
       delete hints.configurationRequired;
-      return send(200, { ...body, version: '2.170.3', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:'])],
+      return send(200, { ...body, version: '2.170.4', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:'])],
         id: 'community.hungrysturdy.cncbridge', name: 'HungrySturdy · 4K HDR',
         description: cleanText(body.description), behaviorHints: hints, logo: undefined, background: undefined });
     }

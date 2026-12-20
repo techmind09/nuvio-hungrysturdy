@@ -66,3 +66,12 @@ test('a ready original provider is returned while another provider is still runn
   assert.equal(result.streams[0].url, 'https://example.com/early');
   finish({ streams: [{ url: 'https://example.com/early' }] });
 });
+
+test('the first response reads sources that arrived after the collection window', async () => {
+  const empty = async () => ({ streams: [] });
+  const extended = async (_type, _id, options) => ({
+    streams: options.firstWait === 0 ? [{ url: 'https://example.com/late' }] : []
+  });
+  const result = await combinedStreams('movie', 'tt123456781', empty, empty, extended);
+  assert.equal(result.streams[0].url, 'https://example.com/late');
+});
