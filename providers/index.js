@@ -20,16 +20,13 @@ function safeLoadExtra(displayName, loader) {
   }
 }
 
-const vegamoviesEntry = safeLoadModule('vegamovies', () => require('./vegamovies'));
-const tmdbEntry = safeLoadModule('tmdbCatalog', () => require('./tmdbCatalog'));
+// Active Modules: VegaMovies + HDHub4u + Sflix (+ optional tmdbCatalog for TMDB rows)
+const vegamoviesEntry = safeLoadModule('vegamovies', () => require('./vegamovies.js'));
+const tmdbEntry = safeLoadModule('tmdbCatalog', () => require('./tmdbCatalog.js'));
 
 const EXTRA_PROVIDERS = [
-  safeLoadExtra('HDHub4u', () => require('./hdhub4u')),
-  safeLoadExtra('Play4u', () => require('./play4u')),
-  safeLoadExtra('Sflix', () => require('./sflix')),
-  safeLoadExtra('KMMovies', () => require('./kmmovies')),
-  safeLoadExtra('India4Movies', () => require('./india4movies')),
-  safeLoadExtra('Prmovies', () => require('./prmovies')),
+  safeLoadExtra('HDHub4u', () => require('./hdhub4u.js')),
+  safeLoadExtra('Sflix', () => require('./sflix.js')),
 ];
 
 function withTimeout(promise, ms, fallback) {
@@ -287,4 +284,3 @@ module.exports = {
   debugStreams,
   getStatus,
 };
-
