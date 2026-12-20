@@ -1,4 +1,5 @@
 const { manifest } = require('../manifest.js');
+const { combinedManifest, externalCatalog, externalMeta } = require('../external-catalog');
 
 let provider;
 try {
@@ -81,6 +82,7 @@ module.exports = async function handler(req, res) {
 
     // Health check (/health)
     if (pathname === '/health') {
+      const liveManifest = await combinedManifest(manifest);
       const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:7000';
       const proto = req.headers['x-forwarded-proto'] || (req.socket?.encrypted ? 'https' : 'http');
       return sendJson(
@@ -90,7 +92,7 @@ module.exports = async function handler(req, res) {
           status: 'ok',
           addon: manifest.name,
           version: manifest.version,
-          catalogs: manifest.catalogs.length,
+          catalogs: liveManifest.catalogs.length,
           manifestUrl: `${proto}://${host}/manifest.json`,
           modules: typeof getStatus === 'function' ? getStatus() : null,
         },
@@ -109,7 +111,7 @@ module.exports = async function handler(req, res) {
       pathname === '/api/index.js' ||
       pathname.endsWith('/manifest.json')
     ) {
-      return sendJson(res, 200, manifest, 3600, isHead);
+      return sendJson(res, 200, await combinedManifest(manifest), 300, isHead);
     }
 
     // 2. Catalog
@@ -118,7 +120,7 @@ module.exports = async function handler(req, res) {
       const type = safeDecode(catalogMatch[1]);
       const id = safeDecode(catalogMatch[2]);
       const extra = parseExtra(catalogMatch[3] || '');
-      for (const key of ['search', 'skip']) {
+      for (const key of ['search', 'skip', 'genre']) {
         if (!(key in extra) && urlObj.searchParams.has(key)) {
           extra[key] = urlObj.searchParams.get(key);
         }
@@ -131,7 +133,9 @@ module.exports = async function handler(req, res) {
       ) {
         return sendJson(res, 400, { error: 'skip must be an integer between 0 and 10000' }, 0, isHead);
       }
-      const result = await getCatalog(type, id, extra);
+      const result = id.startsWith('scp_')
+        ? await externalCatalog(type, id, extra)
+        : await getCatalog(type, id, extra);
       return sendJson(res, 200, result, extra.search ? 120 : 600, isHead);
     }
 
@@ -140,7 +144,7 @@ module.exports = async function handler(req, res) {
     if (metaMatch) {
       const type = safeDecode(metaMatch[1]);
       const id = safeDecode(metaMatch[2]);
-      const result = await getMeta(type, id);
+      const result = (id.startsWith('tt') ? await externalMeta(type, id) : null) || await getMeta(type, id);
       return sendJson(res, 200, result, 600, isHead);
     }
 
