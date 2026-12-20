@@ -100,12 +100,6 @@ Use content you are authorized to access. Catalog and playback availability depe
 
 Choose [HungrySturdy Streams or HungrySturdy Providers](./nuvio-providers/CLIENTS.md). Each has separate PC and mobile GitHub manifests. The hosted HTTPS resolver is served at `https://nuvio-hungrysturdy.onrender.com/hungrysturdy`.
 
-## Streaming Catalogs Plus categories
-
-The Render manifest can include Streaming Catalogs Plus movie and series categories alongside HungrySturdy's own catalogs. Both PC and mobile use the same Render manifest URL. Refresh the installed addon after deployment to load the categories.
-
-For a self-hosted instance, set `STREMIO_CATALOG_MANIFEST_URL` in the hosting environment to your configured Streaming Catalogs Plus manifest URL. Keep the configured URL private. The server forwards catalog pages and metadata to that service. If it is unavailable, HungrySturdy's own catalogs remain available. Playback depends on source availability for each title.
-
 ## HungrySturdy · 4K HDR
 
 Install `https://nuvio-hungrysturdy.onrender.com/bridge/manifest.json` in Nuvio or Stremio for the separate 4K HDR bridge on PC and mobile. The bridge forwards stream, metadata and subtitle requests, removes donation cards and replaces the CNCVerse Bridge display label. Playback URLs and headers stay unchanged.

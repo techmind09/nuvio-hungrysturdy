@@ -1,5 +1,4 @@
 const { manifest } = require('../manifest.js');
-const { combinedManifest, externalCatalog, externalMeta, catalogStatus } = require('../external-catalog');
 
 let provider;
 try {
@@ -87,7 +86,6 @@ module.exports = async function handler(req, res) {
 
     // Health check (/health)
     if (pathname === '/health') {
-      const liveManifest = await combinedManifest(manifest);
       const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:7000';
       const proto = req.headers['x-forwarded-proto'] || (req.socket?.encrypted ? 'https' : 'http');
       return sendJson(
@@ -97,8 +95,7 @@ module.exports = async function handler(req, res) {
           status: 'ok',
           addon: manifest.name,
           version: manifest.version,
-          catalogs: liveManifest.catalogs.length,
-          catalogIntegration: catalogStatus(),
+          catalogs: manifest.catalogs.length,
           manifestUrl: `${proto}://${host}/manifest.json`,
           modules: typeof getStatus === 'function' ? getStatus() : null,
         },
@@ -117,7 +114,7 @@ module.exports = async function handler(req, res) {
       pathname === '/api/index.js' ||
       pathname.endsWith('/manifest.json')
     ) {
-      return sendJson(res, 200, await combinedManifest(manifest), 300, isHead);
+      return sendJson(res, 200, manifest, 300, isHead);
     }
 
     // 2. Catalog
@@ -139,18 +136,8 @@ module.exports = async function handler(req, res) {
       ) {
         return sendJson(res, 400, { error: 'skip must be an integer between 0 and 10000' }, 0, isHead);
       }
-      let result = id.startsWith('scp_')
-        ? await externalCatalog(type, id, extra)
-        : await getCatalog(type, id, extra);
-      if (id.startsWith('scp_') && !result?.metas?.length && !extra.genre && !extra.search) {
-        const fallback = {
-          'movie:scp_global_movie_popular_global_cv24': 'hs_popular',
-          'movie:scp_global_movie_top_global_cv24': 'hs_top_rated',
-          'series:scp_global_series_popular_global_cv24': 'hs_series_popular',
-          'series:scp_global_series_top_global_cv24': 'hs_series_top_rated',
-        }[type + ':' + id.replace(/_[a-f0-9]{10}$/, '')];
-        if (fallback) result = await getCatalog(type, fallback, extra);
-      }
+      if (id.startsWith('scp_')) return sendJson(res, 404, { metas: [] }, 0, isHead);
+      const result = await getCatalog(type, id, extra);
       return sendJson(res, 200, result, result?.metas?.length ? (extra.search ? 120 : 300) : 0, isHead);
     }
 
@@ -159,7 +146,7 @@ module.exports = async function handler(req, res) {
     if (metaMatch) {
       const type = safeDecode(metaMatch[1]);
       const id = safeDecode(metaMatch[2]);
-      const result = (id.startsWith('tt') ? await externalMeta(type, id) : null) || await getMeta(type, id);
+      const result = await getMeta(type, id);
       return sendJson(res, 200, result, 600, isHead);
     }
 
