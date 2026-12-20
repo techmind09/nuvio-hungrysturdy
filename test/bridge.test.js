@@ -26,18 +26,19 @@ test('bridge accepts only the configured HTTPS upstream', () => {
   }
 });
 
-test('both addon routes can merge original and bridge streams with deduplication', async () => {
+test('IMDb searches share providers and merge bridge streams with deduplication', async () => {
   const result = await combinedStreams('movie', 'tt123456789',
-    async () => ({ streams: [{ url: 'https://example.com/a' }, { url: 'https://example.com/b' }] }),
+    async () => { throw Error('duplicate search'); },
     async () => ({ streams: [{ url: 'https://example.com/b' }, { url: 'https://example.com/c' },
-      { name: 'Click to donate', url: 'https://example.com/d' }] }), async () => ({ streams: [] }));
-  assert.deepEqual(result.streams.map(s => s.url), ['https://example.com/a', 'https://example.com/b', 'https://example.com/c']);
+      { name: 'Click to donate', url: 'https://example.com/d' }] }),
+    async () => ({ streams: [{ url: 'https://example.com/a' }, { url: 'https://example.com/b' }] }));
+  assert.deepEqual(result.streams.map(s => s.url), ['https://example.com/b', 'https://example.com/c', 'https://example.com/a']);
 });
 
-test('a failed bridge leaves original streams available', async () => {
+test('a failed bridge leaves shared streams available', async () => {
   const result = await combinedStreams('series', 'tt987654321:1:2',
-    async () => ({ streams: [{ url: 'https://example.com/original' }] }),
-    async () => { throw Error('unavailable'); }, async () => ({ streams: [] }));
+    async () => ({ streams: [] }), async () => { throw Error('unavailable'); },
+    async () => ({ streams: [{ url: 'https://example.com/original' }] }));
   assert.equal(result.streams.length, 1);
 });
 

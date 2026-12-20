@@ -8,7 +8,7 @@ let active = 0;
 const hosted = Boolean(process.env.RENDER || process.env.VERCEL);
 // Eclipsia sources share a bounded worker pool. Queued searches must be allowed
 // to reach a worker even when earlier sources are slow.
-const MAX_WORKERS = Math.max(1, Math.min(8, Number(process.env.ECLIPSIA_WORKERS) || (hosted ? 4 : 8)));
+const MAX_WORKERS = Math.max(1, Math.min(8, Number(process.env.ECLIPSIA_WORKERS) || (hosted ? 2 : 8)));
 const JOB_TIMEOUT = hosted ? 12000 : 18000;
 const MAX_QUEUED = 256;
 const ids = new Map();

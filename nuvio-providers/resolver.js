@@ -1,8 +1,14 @@
 const { providers } = require('./config');
 const { resolveMetadata } = require('./metadata');
 const eclipsiaRegistry = require('./vendor/eclipsia/registry.json');
+const sharedProviders = {
+  hdhub4u: require('../providers/hdhub4u'), play4u: require('../providers/play4u'),
+  sflix: require('../providers/sflix'), kmmovies: require('../providers/kmmovies'),
+  india4movies: require('../providers/india4movies'), prmovies: require('../providers/prmovies')
+};
 const modules = Object.fromEntries(providers.map(([id]) => {
   const entry = eclipsiaRegistry.find(item => item.id === id);
+  if (sharedProviders[id]) return [id, sharedProviders[id]];
   if (id === 'multimovies') return [id, require('./raghav').multiProvider()];
   if (id === 'themoviesflix') return [id, require('./raghav').tmfProvider()];
   return [id, require('./wordpress').sites[id] ? require('./wordpress').createProvider(id) : entry ? require('./eclipsia').createProvider(entry.source)

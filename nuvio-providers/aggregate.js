@@ -5,7 +5,7 @@ const { resolve, canonicalIdentity } = require('./resolver');
 function createAggregate({ search = resolve, entries = providers, firstWait = 14000,
   grace = 1600, collectWait = 18000, concurrency = 12, eclipsiaConcurrency = 8,
   providerWait = 12000, slowProviderWait = 45000, eclipsiaWait = 180000, searchWindow = 210000,
-  ttl = 90000, emptyTtl = 2000, globalConcurrency = process.env.RENDER ? 16 : 48 } = {}) {
+  ttl = 90000, emptyTtl = 2000, globalConcurrency = process.env.RENDER ? 8 : 48 } = {}) {
   const cache = new Map();
   const queue = [];
   let running = 0;

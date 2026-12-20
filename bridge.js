@@ -85,7 +85,9 @@ async function combinedStreams(type, id, original, bridge = bridgeStreams, exten
     let notify;
     search = { results: [], expires: 0, first: new Promise(resolve => { notify = resolve; }) };
     const activeSearch = search;
-    if (/^(tt\d+|tmdb:|vega:)/.test(id)) jobs.push(() => original(type, id, streams => {
+    // IMDb and TMDB searches are already covered by the shared resolver.
+    // Keep the original route for HungrySturdy's direct catalog IDs.
+    if (id.startsWith('vega:')) jobs.push(() => original(type, id, streams => {
       activeSearch.partial = mergeStreams([activeSearch.partial, { streams }]);
       if (currentStreams(activeSearch).streams.length) notify();
     }));
@@ -150,7 +152,7 @@ async function mountBridge(req, res, pathname, search, original, getMeta) {
       const hints = { ...(body.behaviorHints || {}) };
       delete hints.configurable;
       delete hints.configurationRequired;
-      return send(200, { ...body, version: '2.170.2', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:'])],
+      return send(200, { ...body, version: '2.170.3', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:'])],
         id: 'community.hungrysturdy.cncbridge', name: 'HungrySturdy · 4K HDR',
         description: cleanText(body.description), behaviorHints: hints, logo: undefined, background: undefined });
     }
