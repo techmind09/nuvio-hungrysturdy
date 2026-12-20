@@ -5,8 +5,10 @@ const { resolve, canonicalIdentity } = require('./resolver');
 function createAggregate({ search = resolve, entries = providers, firstWait = 14000,
   grace = 1600, collectWait = 18000, concurrency = 12, eclipsiaConcurrency = 8,
   providerWait = 12000, slowProviderWait = 45000, eclipsiaWait = 180000, searchWindow = 210000,
-  ttl = 90000, emptyTtl = 2000, globalConcurrency = process.env.RENDER ? 8 : 48 } = {}) {
+  ttl = 90000, emptyTtl = 2000, globalConcurrency = process.env.RENDER ? 8 : 48,
+  canonicalize = canonicalIdentity } = {}) {
   const cache = new Map();
+  const aliases = new Map();
   const queue = [];
   let running = 0;
   const active = { regular: 0, eclipsia: 0 };
@@ -84,23 +86,32 @@ function createAggregate({ search = resolve, entries = providers, firstWait = 14
     return job;
   }
   return async function allStreams(identity, options = {}) {
-    if (/^tt[0-9]+$/.test(identity.id)) {
-      let timer;
-      try {
-        identity = await Promise.race([
-          canonicalIdentity(identity),
-          new Promise(done => { timer = setTimeout(() => done(identity), 2500); })
-        ]);
-      } finally { clearTimeout(timer); }
-    }
-    const key = JSON.stringify(identity);
+    const requestKey = JSON.stringify(identity);
+    let key = aliases.get(requestKey) || requestKey;
     let job = cache.get(key);
     let started = false;
     if (!job || job.until <= Date.now()) {
-      if (cache.size >= 80) cache.delete(cache.keys().next().value);
-      job = start(identity);
-      cache.set(key, job);
-      started = true;
+      if (/^tt[0-9]+$/.test(identity.id)) {
+        let timer;
+        try {
+          identity = await Promise.race([
+            canonicalize(identity),
+            new Promise(done => { timer = setTimeout(() => done(identity), 2500); })
+          ]);
+        } finally { clearTimeout(timer); }
+      }
+      key = JSON.stringify(identity);
+      job = cache.get(key);
+      if (!job || job.until <= Date.now()) {
+        if (cache.size >= 80) cache.delete(cache.keys().next().value);
+        job = start(identity);
+        cache.set(key, job);
+        started = true;
+      }
+      // Keep the original ID attached to this search even if a later metadata
+      // lookup would resolve it to a different canonical key.
+      if (aliases.size >= 160) aliases.delete(aliases.keys().next().value);
+      aliases.set(requestKey, key);
     }
     if (job.finished) return snapshot(job);
     let timer;

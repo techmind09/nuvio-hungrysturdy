@@ -157,7 +157,7 @@ async function mountBridge(req, res, pathname, search, original, getMeta) {
       const hints = { ...(body.behaviorHints || {}) };
       delete hints.configurable;
       delete hints.configurationRequired;
-      return send(200, { ...body, version: '2.170.4', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:'])],
+      return send(200, { ...body, version: '2.170.5', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:'])],
         id: 'community.hungrysturdy.cncbridge', name: 'HungrySturdy · 4K HDR',
         description: cleanText(body.description), behaviorHints: hints, logo: undefined, background: undefined });
     }

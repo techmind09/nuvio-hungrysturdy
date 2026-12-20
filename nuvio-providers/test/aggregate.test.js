@@ -78,3 +78,17 @@ test('slow Eclipsia searches leave capacity for regular sources', async () => {
   assert.equal(result[0].url, 'https://example.org/regular');
   release([]);
 });
+
+test('a refresh keeps the same search when metadata becomes available later', async () => {
+  let lookups = 0, searches = 0;
+  const aggregate = createAggregate({
+    entries: [['regular']], collectWait: 50, grace: 0,
+    canonicalize: async identity => ++lookups === 1 ? identity : { ...identity, id: 'tmdb:movie:123' },
+    search: async () => { searches++; return [{ url: 'https://example.org/video' }]; }
+  });
+  const identity = { type: 'movie', id: 'tt1234567' };
+  assert.equal((await aggregate(identity)).length, 1);
+  assert.equal((await aggregate(identity)).length, 1);
+  assert.equal(lookups, 1);
+  assert.equal(searches, 1);
+});
