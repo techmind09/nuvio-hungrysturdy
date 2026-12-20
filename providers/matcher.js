@@ -7,14 +7,8 @@ const STOP_WORDS = new Set([
   'the', 'a', 'an', 'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'is', 'are', 'with', 'by', 'part',
 ]);
 
-// Non-movie / YouTube / Music / Clip junk filter
 const JUNK_VIDEO_RE =
   /\b(8d\s*audio|ambient\s*music|sleep\s*music|melancholic|melody|soundtrack|ost|bgm|lofi|lo-fi|slowed|reverb|remix|ringtone|theme\s*song|piano\s*cover|guitar\s*cover|full\s*album|jukebox|lyrical|video\s*song|official\s*trailer|teaser\s*trailer|ending\s*explained|movie\s*recap|recap|reaction|whatsapp\s*status|fan\s*edit|mashup)\b/i;
-
-function isJunkVideoTitle(raw, targetTitle = '') {
-  const value = String(raw || '');
-  return Boolean(value) && JUNK_VIDEO_RE.test(value) && !JUNK_VIDEO_RE.test(String(targetTitle || ''));
-}
 
 function normalize(str) {
   return String(str || '')
@@ -108,8 +102,7 @@ function scoreCandidate(
     return 200;
   }
 
-  // Reject music / 8D audio / trailer / recap uploads unless target itself has that word
-  if (isJunkVideoTitle(candidateRaw, targetTitle)) {
+  if (JUNK_VIDEO_RE.test(String(candidateRaw || '')) && !JUNK_VIDEO_RE.test(String(targetTitle || ''))) {
     return 0;
   }
 
@@ -128,8 +121,6 @@ function scoreCandidate(
     normTarget.length >= 4 &&
     (normCand.startsWith(`${normTarget} `) || normTarget.startsWith(`${normCand} `))
   ) {
-    // Agar target 1 word ka hai ("Interstellar") aur candidate me 2+ extra words hain
-    // ("Interstellar Hans Zimmer Stay"), toh kam score do
     const extraWords = Math.abs(cWordsAll.length - tWordsAll.length);
     if (tWordsAll.length === 1 && extraWords >= 2) {
       score += 35;
@@ -159,14 +150,12 @@ function scoreCandidate(
 
   if (score === 0) return 0;
 
-  // Sequel number guard
   const targetSeq = extractSequelNumber(normTarget);
   const candSeq = extractSequelNumber(normCand);
   if (targetSeq && candSeq && targetSeq !== candSeq) score -= 60;
   else if (targetSeq && !candSeq) score -= 35;
   else if (!targetSeq && candSeq) score -= 35;
 
-  // Year match
   const tYear = targetYear ? parseInt(String(targetYear).slice(0, 4), 10) : null;
   const cYear = extractYear(candidateRaw);
   if (tYear && cYear) {
@@ -176,13 +165,11 @@ function scoreCandidate(
     else if (diff >= 3) score -= 50;
   }
 
-  // Media type match
   if (candIsSeries !== null) {
     if ((targetType === 'series') === candIsSeries) score += 15;
     else score -= 25;
   }
 
-  // Season match for series
   if (targetType === 'series' && targetSeason) {
     const sRegex = new RegExp(`(?:season\\s*0*${targetSeason}\\b|\\bS0*${targetSeason}\\b)`, 'i');
     const anySeason = /(?:season\s*0*(\d{1,2})\b|\bS0*(\d{1,2})\b)/i.exec(candidateRaw);
@@ -277,8 +264,6 @@ module.exports = {
   cleanSearchQuery,
   getSearchVariants,
   stripReleaseJunk,
-  isJunkVideoTitle,
   scoreCandidate,
   resolveHubCloud,
 };
-

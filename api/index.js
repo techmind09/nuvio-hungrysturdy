@@ -1,5 +1,12 @@
 const { manifest } = require('../manifest.js');
-const provider = require('../provider/index.js');
+
+let provider;
+try {
+  provider = require('../providers/index.js');
+} catch {
+  provider = require('../provider/index.js');
+}
+
 const { getCatalog, getMeta, getStreams, debugStreams, getStatus } = provider;
 
 function sendJson(res, status, data, cacheSeconds = 300, isHead = false) {
@@ -11,7 +18,7 @@ function sendJson(res, status, data, cacheSeconds = 300, isHead = false) {
   if (cacheSeconds > 0) {
     res.setHeader(
       'Cache-Control',
-      `public, max-age=${cacheSeconds}, stale-while-revalidate=${cacheSeconds * 2}`
+      `public, max-age=${cacheSeconds}, s-maxage=${cacheSeconds * 6}, stale-while-revalidate=${cacheSeconds * 12}`
     );
   } else {
     res.setHeader('Cache-Control', 'no-store');
@@ -58,22 +65,17 @@ module.exports = async function handler(req, res) {
 
   try {
     const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-
-    // Vercel rewrite __path param ko priority do
     const rawPath = urlObj.searchParams.get('__path') || urlObj.pathname || '/';
 
-    // Double slashes & trailing slash clean karo
     let pathname = rawPath.replace(/\/+/g, '/');
     if (pathname.length > 1 && pathname.endsWith('/')) {
       pathname = pathname.slice(0, -1);
     }
-
-    // Agar Nuvio /manifest.json ke baad extra path jod de toh clean karo
     if (pathname.startsWith('/manifest.json/')) {
       pathname = pathname.slice('/manifest.json'.length);
     }
 
-    // Health check (/health) — loaded modules ka exact status dikhayega
+    // Health check (/health)
     if (pathname === '/health') {
       const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:7000';
       const proto = req.headers['x-forwarded-proto'] || (req.socket?.encrypted ? 'https' : 'http');
@@ -106,7 +108,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, manifest, 3600, isHead);
     }
 
-    // 2. Catalog: /catalog/:type/:id.json OR /catalog/:type/:id/:extra.json
+    // 2. Catalog
     const catalogMatch = /^\/catalog\/([^/]+)\/([^/]+?)(?:\/([^/]+))?\.json$/.exec(pathname);
     if (catalogMatch) {
       const type = safeDecode(catalogMatch[1]);
@@ -129,7 +131,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, result, extra.search ? 120 : 600, isHead);
     }
 
-    // 3. Meta: /meta/:type/:id.json
+    // 3. Meta
     const metaMatch = /^\/meta\/([^/]+)\/(.+)\.json$/.exec(pathname);
     if (metaMatch) {
       const type = safeDecode(metaMatch[1]);
@@ -138,7 +140,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, result, 600, isHead);
     }
 
-    // 4. Stream: /stream/:type/:id.json
+    // 4. Stream
     const streamMatch = /^\/stream\/([^/]+)\/(.+)\.json$/.exec(pathname);
     if (streamMatch) {
       const type = safeDecode(streamMatch[1]);
@@ -147,7 +149,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, result, 180, isHead);
     }
 
-    // 5. Debug: /debug/:type/:id.json
+    // 5. Debug (/debug/movie/tt0816692.json OR /debug/movie/title:Jailer%202|2026.json)
     const debugMatch = /^\/debug\/([^/]+)\/(.+)\.json$/.exec(pathname);
     if (debugMatch) {
       if (typeof debugStreams !== 'function') {
@@ -155,7 +157,7 @@ module.exports = async function handler(req, res) {
           res,
           500,
           {
-            error: 'debugStreams is not exported from provider/index.js',
+            error: 'debugStreams is not exported from providers/index.js',
             exportsFound: Object.keys(provider || {}),
           },
           0,
@@ -177,4 +179,3 @@ module.exports = async function handler(req, res) {
     return sendJson(res, 500, { error: 'Internal Server Error', message: err.message }, 0, isHead);
   }
 };
-
