@@ -8,6 +8,7 @@ const SCRIPTED_TV_EXCLUDE = '16,99,10762,10763,10764,10766,10767';
 const SCRIPTED_TV_EXCLUDE_SET = new Set([16, 99, 10762, 10763, 10764, 10766, 10767]);
 
 const detailCache = new Map();
+const detailInflight = new Map();
 const trendingIdCache = {
   movie: { ids: new Set(), ts: 0 },
   series: { ids: new Set(), ts: 0 },
@@ -251,15 +252,19 @@ async function fetchTmdbDetail(mediaType, tmdbId) {
   const cached = detailCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < CACHE_TTL_MS) return cached.data;
 
-  const ep = mediaType === 'series' ? 'tv' : 'movie';
-  const data = await fetchJson(
-    `${TMDB_BASE}/${ep}/${tmdbId}?api_key=${TMDB_API_KEY}&append_to_response=external_ids`
-  );
-  if (!data) return null;
-
-  detailCache.set(cacheKey, { data, ts: Date.now() });
-  if (detailCache.size > 200) detailCache.delete(detailCache.keys().next().value);
-  return data;
+  if (detailInflight.has(cacheKey)) return detailInflight.get(cacheKey);
+  const job = (async () => {
+    const ep = mediaType === 'series' ? 'tv' : 'movie';
+    const data = await fetchJson(
+      `${TMDB_BASE}/${ep}/${tmdbId}?api_key=${TMDB_API_KEY}&append_to_response=external_ids`, 7000
+    );
+    if (!data) return null;
+    detailCache.set(cacheKey, { data, ts: Date.now() });
+    if (detailCache.size > 200) detailCache.delete(detailCache.keys().next().value);
+    return data;
+  })().finally(() => detailInflight.delete(cacheKey));
+  detailInflight.set(cacheKey, job);
+  return job;
 }
 
 async function getMeta(type, id) {
@@ -352,6 +357,7 @@ async function getStreamContext(type, id) {
   return {
     type: parsed.mediaType,
     title,
+    originalTitle: d.original_title || d.original_name || null,
     year,
     imdbId,
     season: parsed.season,
