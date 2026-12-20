@@ -1,5 +1,7 @@
 const PREFIX = 'scp_';
 let cached, pending, retryAfter = 0, lastError = null;
+const pages = new Map();
+const pageRequests = new Map();
 
 function configuredManifest() {
   try {
@@ -65,7 +67,19 @@ async function externalCatalog(type, id, extra = {}) {
   const params = Object.entries(extra).filter(([k, v]) => allowed.has(k) && typeof v === 'string' && v.length <= 300)
     .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
   const route = `catalog/${encodeURIComponent(type)}/${encodeURIComponent(row.id)}${params ? '/' + params : ''}.json`;
-  try { return await fetchJson(new URL(route, new URL('.', root))); } catch { return { metas: [] }; }
+  const key = route;
+  const previous = pages.get(key);
+  if (previous && Date.now() - previous.time < 300000) return previous.data;
+  if (!pageRequests.has(key)) {
+    const request = fetchJson(new URL(route, new URL('.', root))).then(data => {
+      if (!Array.isArray(data.metas) || !data.metas.length) return previous?.data || { metas: [] };
+      if (pages.size >= 500) pages.delete(pages.keys().next().value);
+      pages.set(key, { time: Date.now(), data });
+      return data;
+    }).catch(() => previous?.data || { metas: [] }).finally(() => pageRequests.delete(key));
+    pageRequests.set(key, request);
+  }
+  return pageRequests.get(key);
 }
 
 async function externalMeta(type, id) {

@@ -106,4 +106,10 @@ The Render manifest can include Streaming Catalogs Plus movie and series categor
 
 For a self-hosted instance, set `STREMIO_CATALOG_MANIFEST_URL` in the hosting environment to your configured Streaming Catalogs Plus manifest URL. Keep the configured URL private. The server forwards catalog pages and metadata to that service. If it is unavailable, HungrySturdy's own catalogs remain available. Playback depends on source availability for each title.
 
+## HungrySturdy · 4K HDR
+
+Install `https://nuvio-hungrysturdy.onrender.com/bridge/manifest.json` in Nuvio or Stremio for the separate 4K HDR bridge on PC and mobile. The bridge forwards stream, metadata and subtitle requests, removes donation cards and replaces the CNCVerse Bridge display label. Playback URLs and headers stay unchanged.
+
+For self-hosting, set `CNCVERSE_BRIDGE_MANIFEST_URL` to the configured CNCVerse manifest URL in the hosting environment. Keep that URL private. Stream availability depends on the upstream service.
+
 Version 1.4.10 improves combined source collection and the Eclipsia search queue. Streams collects results for up to 18 seconds on the first request. Additional searches continue on the hosted service, and refreshing can reveal later results.

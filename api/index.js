@@ -76,6 +76,11 @@ module.exports = async function handler(req, res) {
     if (pathname === '/hungrysturdy' || pathname.startsWith('/hungrysturdy/')) {
       return require('./hungry').mount(req, res, pathname, urlObj.searchParams);
     }
+    if (pathname.startsWith('/bridge/')) {
+      const query = new URLSearchParams(urlObj.searchParams);
+      query.delete('__path');
+      return require('../bridge').mountBridge(req, res, pathname, query.size ? '?' + query.toString() : '');
+    }
     if (pathname.startsWith('/manifest.json/')) {
       pathname = pathname.slice('/manifest.json'.length);
     }
@@ -134,10 +139,19 @@ module.exports = async function handler(req, res) {
       ) {
         return sendJson(res, 400, { error: 'skip must be an integer between 0 and 10000' }, 0, isHead);
       }
-      const result = id.startsWith('scp_')
+      let result = id.startsWith('scp_')
         ? await externalCatalog(type, id, extra)
         : await getCatalog(type, id, extra);
-      return sendJson(res, 200, result, extra.search ? 120 : 600, isHead);
+      if (id.startsWith('scp_') && !result?.metas?.length && !extra.genre && !extra.search) {
+        const fallback = {
+          'movie:scp_global_movie_popular_global_cv24': 'hs_popular',
+          'movie:scp_global_movie_top_global_cv24': 'hs_top_rated',
+          'series:scp_global_series_popular_global_cv24': 'hs_series_popular',
+          'series:scp_global_series_top_global_cv24': 'hs_series_top_rated',
+        }[type + ':' + id.replace(/_[a-f0-9]{10}$/, '')];
+        if (fallback) result = await getCatalog(type, fallback, extra);
+      }
+      return sendJson(res, 200, result, result?.metas?.length ? (extra.search ? 120 : 300) : 0, isHead);
     }
 
     // 3. Meta
