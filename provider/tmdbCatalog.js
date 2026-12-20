@@ -116,6 +116,10 @@ function buildEndpoint(tmdbKey, page) {
     // Movies
     case 'trending_movies':
       return `${TMDB_BASE}/trending/movie/week?api_key=${TMDB_API_KEY}&page=${page}`;
+    case 'popular_movies':
+      return `${TMDB_BASE}/movie/popular?api_key=${TMDB_API_KEY}&page=${page}`;
+    case 'top_movies':
+      return `${TMDB_BASE}/movie/top_rated?api_key=${TMDB_API_KEY}&page=${page}`;
     case 'upcoming_soon':
       return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&primary_release_date.gte=${tomorrow}&with_original_language=en|hi|te|ta&without_genres=99&sort_by=popularity.desc&page=${page}`;
     case 'bollywood_hits':
@@ -136,6 +140,12 @@ function buildEndpoint(tmdbKey, page) {
     // Series & Pure OTT Originals
     case 'trending_tv':
       return `${TMDB_BASE}/trending/tv/week?api_key=${TMDB_API_KEY}&page=${page}`;
+    case 'popular_tv':
+      return `${TMDB_BASE}/tv/popular?api_key=${TMDB_API_KEY}&page=${page}`;
+    case 'top_tv':
+      return `${TMDB_BASE}/tv/top_rated?api_key=${TMDB_API_KEY}&page=${page}`;
+    case 'new_tv':
+      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&first_air_date.gte=${today}&sort_by=first_air_date.desc&without_genres=${SCRIPTED_TV_EXCLUDE}&page=${page}`;
     case 'indian_ott':
       return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_origin_country=IN&with_original_language=hi|ta|te|ml&first_air_date.gte=2019-01-01&first_air_date.lte=${today}&vote_count.gte=20&without_genres=${SCRIPTED_TV_EXCLUDE}&sort_by=vote_average.desc&page=${page}`;
     case 'ott_netflix':
@@ -156,6 +166,12 @@ function buildEndpoint(tmdbKey, page) {
       return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_original_language=ko&with_genres=18&without_genres=${SCRIPTED_TV_EXCLUDE}&first_air_date.gte=2021-01-01&first_air_date.lte=${today}&vote_count.gte=30&sort_by=popularity.desc&page=${page}`;
     case 'cdrama':
       return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_original_language=zh&with_genres=18&without_genres=${SCRIPTED_TV_EXCLUDE}&first_air_date.gte=2021-01-01&first_air_date.lte=${today}&vote_count.gte=15&sort_by=popularity.desc&page=${page}`;
+    case 'anime_movies':
+      return `${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=16&with_original_language=ja&without_genres=10762,99&sort_by=popularity.desc&page=${page}`;
+    case 'japanese_tv':
+      return `${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_original_language=ja&without_genres=${SCRIPTED_TV_EXCLUDE}&sort_by=popularity.desc&page=${page}`;
+    case 'korean_airing':
+      return `${TMDB_BASE}/tv/on_the_air?api_key=${TMDB_API_KEY}&with_original_language=ko&page=${page}`;
 
     default:
       return `${TMDB_BASE}/trending/movie/week?api_key=${TMDB_API_KEY}&page=${page}`;

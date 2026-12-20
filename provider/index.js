@@ -45,6 +45,28 @@ function withTimeout(promise, ms, fallback) {
   ]);
 }
 
+// Convert synchronous provider throws into rejected promises so one broken
+// server cannot abort the other sources.
+function invokeWithTimeout(fn, ms, fallback) {
+  return withTimeout(Promise.resolve().then(fn), ms, fallback);
+}
+
+function normalizeContext(ctx, type) {
+  if (!ctx || !ctx.title) return null;
+  const title = String(ctx.title).replace(/\s+/g, ' ').trim();
+  if (!title) return null;
+  const yearMatch = ctx.year ? String(ctx.year).match(/\d{4}/) : null;
+  return {
+    ...ctx,
+    type: ctx.type === 'series' || type === 'series' ? 'series' : 'movie',
+    title,
+    year: yearMatch ? yearMatch[0] : null,
+    season: Number.isFinite(Number(ctx.season)) ? Number(ctx.season) : null,
+    episode: Number.isFinite(Number(ctx.episode)) ? Number(ctx.episode) : null,
+    imdbId: ctx.imdbId ? String(ctx.imdbId) : null,
+  };
+}
+
 async function fetchCinemeta(type, imdbId) {
   try {
     const controller = new AbortController();
@@ -90,7 +112,12 @@ function titleFromVegaUrl(url) {
 async function resolveContext(type, id) {
   if (id.startsWith('tmdb:')) {
     if (tmdbEntry.mod && typeof tmdbEntry.mod.getStreamContext === 'function') {
-      return tmdbEntry.mod.getStreamContext(type, id);
+      const ctx = await invokeWithTimeout(
+        () => tmdbEntry.mod.getStreamContext(type, id),
+        8000,
+        null
+      );
+      return normalizeContext(ctx, type);
     }
     return null;
   }
@@ -111,8 +138,13 @@ async function resolveContext(type, id) {
     const episode = parts[3] !== undefined ? parseInt(parts[3], 10) : null;
 
     if (vegamoviesEntry.mod && typeof vegamoviesEntry.mod.getStreamContext === 'function') {
-      const ctx = await withTimeout(vegamoviesEntry.mod.getStreamContext(id), 8000, null);
-      if (ctx && ctx.title) return { type, ...ctx, season, episode };
+      const ctx = await invokeWithTimeout(
+        () => vegamoviesEntry.mod.getStreamContext(id),
+        8000,
+        null
+      );
+      const normalized = normalizeContext({ type, ...ctx, season, episode }, type);
+      if (normalized) return normalized;
     }
 
     try {
@@ -174,7 +206,11 @@ async function getMeta(type, id) {
 
 async function runExtraProvider(entry, ctx) {
   if (!entry.mod) return [];
-  return withTimeout(entry.mod.getStreamsForTitle(ctx), PROVIDER_TIMEOUT_MS, []);
+  return invokeWithTimeout(
+    () => entry.mod.getStreamsForTitle(ctx),
+    PROVIDER_TIMEOUT_MS,
+    []
+  );
 }
 
 async function getStreams(type, id) {
@@ -183,7 +219,7 @@ async function getStreams(type, id) {
   let extraPromise = Promise.resolve([]);
 
   if (id.startsWith('tmdb:')) {
-    const ctx = await withTimeout(resolveContext(type, id), 8000, null);
+    const ctx = await invokeWithTimeout(() => resolveContext(type, id), 8000, null);
     if (!ctx) return { streams: [] };
 
     const vegaImdbId = ctx.imdbId
@@ -193,20 +229,29 @@ async function getStreams(type, id) {
       : null;
 
     if (vegaMod && typeof vegaMod.getStreams === 'function' && vegaImdbId) {
-      vegaPromise = withTimeout(vegaMod.getStreams(type, vegaImdbId), PROVIDER_TIMEOUT_MS, { streams: [] });
+      vegaPromise = invokeWithTimeout(
+        () => vegaMod.getStreams(type, vegaImdbId),
+        PROVIDER_TIMEOUT_MS,
+        { streams: [] }
+      );
     }
 
-    extraPromise = Promise.all(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx))).then((r) =>
-      r.flat()
+    extraPromise = Promise.allSettled(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx))).then(
+      (results) =>
+        results.flatMap((r) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : []))
     );
   } else {
     if (vegaMod && typeof vegaMod.getStreams === 'function') {
-      vegaPromise = withTimeout(vegaMod.getStreams(type, id), PROVIDER_TIMEOUT_MS, { streams: [] });
+      vegaPromise = invokeWithTimeout(
+        () => vegaMod.getStreams(type, id),
+        PROVIDER_TIMEOUT_MS,
+        { streams: [] }
+      );
     }
-    extraPromise = resolveContext(type, id).then(async (ctx) => {
+    extraPromise = invokeWithTimeout(() => resolveContext(type, id), 8000, null).then(async (ctx) => {
       if (!ctx) return [];
-      const results = await Promise.all(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx)));
-      return results.flat();
+      const results = await Promise.allSettled(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx)));
+      return results.flatMap((r) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : []));
     });
   }
 

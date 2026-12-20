@@ -48,6 +48,28 @@
     },
     {
       "type": "movie",
+      "id": "hs_popular",
+      "name": "Popular Movies",
+      "extra": [
+        {
+          "name": "skip",
+          "isRequired": false
+        }
+      ]
+    },
+    {
+      "type": "movie",
+      "id": "hs_top_rated",
+      "name": "Top Rated Movies",
+      "extra": [
+        {
+          "name": "skip",
+          "isRequired": false
+        }
+      ]
+    },
+    {
+      "type": "movie",
       "id": "hs_latest",
       "name": "Latest Releases",
       "extra": [
@@ -131,6 +153,39 @@
       "type": "series",
       "id": "hs_trending_tv",
       "name": "Trending",
+      "extra": [
+        {
+          "name": "skip",
+          "isRequired": false
+        }
+      ]
+    },
+    {
+      "type": "series",
+      "id": "hs_series_popular",
+      "name": "Popular Series",
+      "extra": [
+        {
+          "name": "skip",
+          "isRequired": false
+        }
+      ]
+    },
+    {
+      "type": "series",
+      "id": "hs_series_top_rated",
+      "name": "Top Rated Series",
+      "extra": [
+        {
+          "name": "skip",
+          "isRequired": false
+        }
+      ]
+    },
+    {
+      "type": "series",
+      "id": "hs_series_new",
+      "name": "New Series",
       "extra": [
         {
           "name": "skip",
@@ -231,9 +286,42 @@
       ]
     },
     {
+      "type": "movie",
+      "id": "hs_anime_movies",
+      "name": "Anime Movies",
+      "extra": [
+        {
+          "name": "skip",
+          "isRequired": false
+        }
+      ]
+    },
+    {
+      "type": "series",
+      "id": "hs_japanese",
+      "name": "Japanese Series",
+      "extra": [
+        {
+          "name": "skip",
+          "isRequired": false
+        }
+      ]
+    },
+    {
       "type": "series",
       "id": "hs_kdrama",
       "name": "K-Drama",
+      "extra": [
+        {
+          "name": "skip",
+          "isRequired": false
+        }
+      ]
+    },
+    {
+      "type": "series",
+      "id": "hs_korean_airing",
+      "name": "K-Drama On Air",
       "extra": [
         {
           "name": "skip",

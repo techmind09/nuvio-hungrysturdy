@@ -1,6 +1,8 @@
 const CATALOG_ROWS = [
   // 1. Top Highlights
   { id: 'hs_trending', source: 'tmdb', tmdbKey: 'trending_movies', name: 'Trending Now', type: 'movie' },
+  { id: 'hs_popular', source: 'tmdb', tmdbKey: 'popular_movies', name: 'Popular Movies', type: 'movie' },
+  { id: 'hs_top_rated', source: 'tmdb', tmdbKey: 'top_movies', name: 'Top Rated Movies', type: 'movie' },
   { id: 'hs_latest', source: 'vega', siteId: 'v', path: '', name: 'Latest Releases', type: 'movie', searchable: true },
   { id: 'hs_bollywood', source: 'tmdb', tmdbKey: 'bollywood_hits', name: 'Bollywood', type: 'movie' },
   { id: 'hs_south', source: 'tmdb', tmdbKey: 'south_cinema', name: 'South Indian', type: 'movie' },
@@ -11,6 +13,9 @@ const CATALOG_ROWS = [
 
   // 2. Web Series & OTT (Pure Scripted Shows Only)
   { id: 'hs_trending_tv', source: 'tmdb', tmdbKey: 'trending_tv', name: 'Trending', type: 'series' },
+  { id: 'hs_series_popular', source: 'tmdb', tmdbKey: 'popular_tv', name: 'Popular Series', type: 'series' },
+  { id: 'hs_series_top_rated', source: 'tmdb', tmdbKey: 'top_tv', name: 'Top Rated Series', type: 'series' },
+  { id: 'hs_series_new', source: 'tmdb', tmdbKey: 'new_tv', name: 'New Series', type: 'series' },
   { id: 'hs_dual_tv', source: 'vega', siteId: 'v', path: 'dual-audio-series', name: 'Dual Audio', type: 'series', searchable: true },
   { id: 'hs_indian_ott', source: 'tmdb', tmdbKey: 'indian_ott', name: 'Indian OTT', type: 'series' },
   { id: 'hs_netflix', source: 'tmdb', tmdbKey: 'ott_netflix', name: 'Netflix', type: 'series' },
@@ -21,7 +26,10 @@ const CATALOG_ROWS = [
 
   // 3. Modern Anime & Asian Dramas
   { id: 'hs_anime', source: 'tmdb', tmdbKey: 'anime', name: 'Anime', type: 'series' },
+  { id: 'hs_anime_movies', source: 'tmdb', tmdbKey: 'anime_movies', name: 'Anime Movies', type: 'movie' },
+  { id: 'hs_japanese', source: 'tmdb', tmdbKey: 'japanese_tv', name: 'Japanese Series', type: 'series' },
   { id: 'hs_kdrama', source: 'tmdb', tmdbKey: 'kdrama', name: 'K-Drama', type: 'series' },
+  { id: 'hs_korean_airing', source: 'tmdb', tmdbKey: 'korean_airing', name: 'K-Drama On Air', type: 'series' },
   { id: 'hs_cdrama', source: 'tmdb', tmdbKey: 'cdrama', name: 'C-Drama', type: 'series' },
 
   // 4. Modern Curated Collections (2019+, Zero Repeats from Trending)
