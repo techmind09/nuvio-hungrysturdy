@@ -8,7 +8,7 @@ function safeLoadModule(name, loader) {
   }
 }
 
-function safeLoadExtra(displayName, loader) {
+function safeLoadServer(displayName, loader) {
   try {
     const mod = loader();
     if (mod && typeof mod.getStreamsForTitle === 'function') {
@@ -20,13 +20,13 @@ function safeLoadExtra(displayName, loader) {
   }
 }
 
-// Active Modules: VegaMovies + HDHub4u + Sflix (+ optional tmdbCatalog for TMDB rows)
 const vegamoviesEntry = safeLoadModule('vegamovies', () => require('./vegamovies.js'));
 const tmdbEntry = safeLoadModule('tmdbCatalog', () => require('./tmdbCatalog.js'));
 
-const EXTRA_PROVIDERS = [
-  safeLoadExtra('HDHub4u', () => require('./hdhub4u.js')),
-  safeLoadExtra('Sflix', () => require('./sflix.js')),
+const STREAM_SERVERS = [
+  safeLoadServer('VegaMovies', () => require('./vegamovies.js')),
+  safeLoadServer('HDHub4u', () => require('./hdhub4u.js')),
+  safeLoadServer('Sflix', () => require('./sflix.js')),
 ];
 
 function withTimeout(promise, ms, fallback) {
@@ -36,27 +36,37 @@ function withTimeout(promise, ms, fallback) {
   ]);
 }
 
-async function fetchCinemeta(type, imdbId) {
+async function fetchImdbMeta(type, imdbId) {
+  // 1. Try Cinemeta first
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
+    const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(
       `https://v3-cinemeta.strem.io/meta/${type === 'series' ? 'series' : 'movie'}/${imdbId}.json`,
       { signal: controller.signal }
     );
     clearTimeout(timer);
-    if (!res.ok) return null;
-    const j = await res.json();
-    const m = j && j.meta;
-    if (!m || !m.name) return null;
-    return {
-      title: m.name,
-      year: m.year ? String(m.year).slice(0, 4) : null,
-      imdbId,
-    };
+    if (res.ok) {
+      const j = await res.json();
+      const m = j && j.meta;
+      if (m && m.name) {
+        return {
+          title: m.name,
+          altTitles: [],
+          year: m.year ? String(m.year).slice(0, 4) : null,
+          imdbId,
+        };
+      }
+    }
   } catch {
-    return null;
+    // fall through to TMDB
   }
+
+  // 2. Fallback to TMDB /find for brand-new 2026 Indian/regional titles missing from Cinemeta
+  if (tmdbEntry.mod && typeof tmdbEntry.mod.findByImdbId === 'function') {
+    return tmdbEntry.mod.findByImdbId(type, imdbId);
+  }
+  return null;
 }
 
 function titleFromVegaUrl(url) {
@@ -70,6 +80,7 @@ function titleFromVegaUrl(url) {
     const yearMatch = /\b(19\d{2}|20\d{2})\b/.exec(cleaned);
     return {
       title: cleaned.replace(/\b(19\d{2}|20\d{2})\b/g, '').replace(/\s+/g, ' ').trim(),
+      altTitles: [],
       year: yearMatch ? yearMatch[1] : null,
       imdbId: null,
     };
@@ -79,6 +90,21 @@ function titleFromVegaUrl(url) {
 }
 
 async function resolveContext(type, id) {
+  // Direct title debug helper: title:Jailer 2 or title:Jailer 2|2026
+  if (id.startsWith('title:')) {
+    const raw = id.slice(6);
+    const [t, y] = raw.split('|');
+    return {
+      type,
+      title: (t || '').trim(),
+      altTitles: [],
+      year: y ? y.trim() : null,
+      imdbId: null,
+      season: null,
+      episode: null,
+    };
+  }
+
   if (id.startsWith('tmdb:')) {
     if (tmdbEntry.mod && typeof tmdbEntry.mod.getStreamContext === 'function') {
       return tmdbEntry.mod.getStreamContext(type, id);
@@ -91,7 +117,7 @@ async function resolveContext(type, id) {
     const imdbId = parts[0];
     const season = parts[1] ? parseInt(parts[1], 10) : null;
     const episode = parts[2] ? parseInt(parts[2], 10) : null;
-    const info = await fetchCinemeta(type, imdbId);
+    const info = await fetchImdbMeta(type, imdbId);
     if (!info) return null;
     return { type, ...info, season, episode };
   }
@@ -102,8 +128,8 @@ async function resolveContext(type, id) {
     const episode = parts[3] !== undefined ? parseInt(parts[3], 10) : null;
 
     if (vegamoviesEntry.mod && typeof vegamoviesEntry.mod.getStreamContext === 'function') {
-      const ctx = await withTimeout(vegamoviesEntry.mod.getStreamContext(id), 8000, null);
-      if (ctx && ctx.title) return { type, ...ctx, season, episode };
+      const ctx = await withTimeout(vegamoviesEntry.mod.getStreamContext(id), 7000, null);
+      if (ctx && ctx.title) return { type, altTitles: [], ...ctx, season, episode };
     }
 
     try {
@@ -163,50 +189,48 @@ async function getMeta(type, id) {
   }
 }
 
-async function runExtraProvider(entry, ctx) {
-  if (!entry.mod) return [];
-  return withTimeout(entry.mod.getStreamsForTitle(ctx), 18000, []);
-}
-
 async function getStreams(type, id) {
-  const vegaMod = vegamoviesEntry.mod;
-  let vegaPromise = Promise.resolve({ streams: [] });
-  let extraPromise = Promise.resolve([]);
+  const SERVER_TIMEOUT_MS = 14000;
+  let results = [];
 
-  if (id.startsWith('tmdb:')) {
-    const ctx = await withTimeout(resolveContext(type, id), 8000, null);
-    if (!ctx) return { streams: [] };
+  if (id.startsWith('vega:')) {
+    // Direct VegaMovies post + title-matched HDHub4u & Sflix in parallel
+    const vegaDirect =
+      vegamoviesEntry.mod && typeof vegamoviesEntry.mod.getStreams === 'function'
+        ? withTimeout(
+            vegamoviesEntry.mod.getStreams(type, id).then((r) => (r && r.streams) || []),
+            SERVER_TIMEOUT_MS,
+            []
+          )
+        : Promise.resolve([]);
 
-    const vegaImdbId = ctx.imdbId
-      ? ctx.season && ctx.episode
-        ? `${ctx.imdbId}:${ctx.season}:${ctx.episode}`
-        : ctx.imdbId
-      : null;
-
-    if (vegaMod && typeof vegaMod.getStreams === 'function' && vegaImdbId) {
-      vegaPromise = withTimeout(vegaMod.getStreams(type, vegaImdbId), 18000, { streams: [] });
-    }
-
-    extraPromise = Promise.all(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx))).then((r) =>
-      r.flat()
-    );
-  } else {
-    if (vegaMod && typeof vegaMod.getStreams === 'function') {
-      vegaPromise = withTimeout(vegaMod.getStreams(type, id), 18000, { streams: [] });
-    }
-    extraPromise = resolveContext(type, id).then(async (ctx) => {
-      if (!ctx) return [];
-      const results = await Promise.all(EXTRA_PROVIDERS.map((p) => runExtraProvider(p, ctx)));
-      return results.flat();
+    const othersPromise = resolveContext(type, id).then(async (ctx) => {
+      if (!ctx || !ctx.title) return [];
+      const others = STREAM_SERVERS.filter((s) => s.name !== 'VegaMovies' && s.mod);
+      const lists = await Promise.all(
+        others.map((s) => withTimeout(s.mod.getStreamsForTitle(ctx), SERVER_TIMEOUT_MS, []))
+      );
+      return lists.flat();
     });
-  }
 
-  const [vegaRes, extraStreams] = await Promise.all([vegaPromise, extraPromise]);
-  const combined = [...((vegaRes && vegaRes.streams) || []), ...(extraStreams || [])];
+    const [vList, oList] = await Promise.all([vegaDirect, othersPromise]);
+    results = [...vList, ...oList];
+  } else {
+    // Title-first unified matching across ALL 3 servers (VegaMovies + HDHub4u + Sflix)
+    const ctx = await withTimeout(resolveContext(type, id), 7000, null);
+    if (!ctx || !ctx.title) return { streams: [] };
+
+    const lists = await Promise.all(
+      STREAM_SERVERS.map((s) =>
+        s.mod ? withTimeout(s.mod.getStreamsForTitle(ctx), SERVER_TIMEOUT_MS, []) : Promise.resolve([])
+      )
+    );
+    results = lists.flat();
+  }
 
   const seen = new Set();
   const dedup = [];
-  for (const s of combined) {
+  for (const s of results) {
     if (!s || !s.url || seen.has(s.url)) continue;
     seen.add(s.url);
     dedup.push(s);
@@ -217,20 +241,25 @@ async function getStreams(type, id) {
 }
 
 async function debugStreams(type, id) {
-  const ctx = await withTimeout(resolveContext(type, id), 8000, null);
+  const ctx = await withTimeout(resolveContext(type, id), 7000, null);
 
-  async function probe(name, loadError, fn) {
-    if (loadError) return { name, status: 'load_error', count: 0, ms: 0, error: loadError };
+  async function probe(entry) {
+    if (entry.loadError || !entry.mod) {
+      return { name: entry.name, status: 'load_error', count: 0, ms: 0, error: entry.loadError };
+    }
     const t0 = Date.now();
     const trace = {};
     try {
       const res = await Promise.race([
-        fn(trace).then((list) => ({ status: 'ok', list })),
-        new Promise((resolve) => setTimeout(() => resolve({ status: 'timeout', list: [] }), 18000)),
+        (ctx ? entry.mod.getStreamsForTitle(ctx, trace) : Promise.resolve([])).then((list) => ({
+          status: 'ok',
+          list,
+        })),
+        new Promise((resolve) => setTimeout(() => resolve({ status: 'timeout', list: [] }), 14000)),
       ]);
       const list = Array.isArray(res.list) ? res.list : [];
       return {
-        name,
+        name: entry.name,
         status: res.status,
         count: list.length,
         ms: Date.now() - t0,
@@ -238,31 +267,18 @@ async function debugStreams(type, id) {
         trace: Object.keys(trace).length ? trace : undefined,
       };
     } catch (err) {
-      return { name, status: 'error', count: 0, ms: Date.now() - t0, error: err.message, trace };
+      return {
+        name: entry.name,
+        status: 'error',
+        count: 0,
+        ms: Date.now() - t0,
+        error: err.message,
+        trace,
+      };
     }
   }
 
-  const vegaTargetId =
-    id.startsWith('tmdb:') && ctx && ctx.imdbId
-      ? ctx.season && ctx.episode
-        ? `${ctx.imdbId}:${ctx.season}:${ctx.episode}`
-        : ctx.imdbId
-      : id;
-
-  const jobs = [
-    probe('VegaMovies', vegamoviesEntry.loadError, async () => {
-      if (!vegamoviesEntry.mod || typeof vegamoviesEntry.mod.getStreams !== 'function') return [];
-      const r = await vegamoviesEntry.mod.getStreams(type, vegaTargetId);
-      return (r && r.streams) || [];
-    }),
-    ...EXTRA_PROVIDERS.map((entry) =>
-      probe(entry.name, entry.loadError, (trace) =>
-        ctx && entry.mod ? entry.mod.getStreamsForTitle(ctx, trace) : Promise.resolve([])
-      )
-    ),
-  ];
-
-  const report = await Promise.all(jobs);
+  const report = await Promise.all(STREAM_SERVERS.map(probe));
   return { query: { type, id }, context: ctx, servers: report };
 }
 
@@ -270,7 +286,7 @@ function getStatus() {
   return {
     vegamovies: vegamoviesEntry.loadError || 'loaded',
     tmdbCatalog: tmdbEntry.loadError || 'loaded',
-    extraProviders: EXTRA_PROVIDERS.map((p) => ({
+    servers: STREAM_SERVERS.map((p) => ({
       name: p.name,
       status: p.loadError || 'loaded',
     })),
