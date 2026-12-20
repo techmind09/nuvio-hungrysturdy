@@ -9,6 +9,7 @@ const sharedProviders = {
 const modules = Object.fromEntries(providers.map(([id]) => {
   const entry = eclipsiaRegistry.find(item => item.id === id);
   if (sharedProviders[id]) return [id, sharedProviders[id]];
+  if (id === 'vegamovies' || id === 'rogmovies') return [id, require('../providers/vegamovies')];
   if (id === 'multimovies') return [id, require('./raghav').multiProvider()];
   if (id === 'themoviesflix') return [id, require('./raghav').tmfProvider()];
   return [id, require('./wordpress').sites[id] ? require('./wordpress').createProvider(id) : entry ? require('./eclipsia').createProvider(entry.source)

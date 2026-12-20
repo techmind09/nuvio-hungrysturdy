@@ -1569,11 +1569,13 @@ function groupsFromDetail(detail, type, seasonNum) {
 // 8. Title-First Multi-Site Matching (Works for ANY title, TMDB or IMDb)
 // ============================================================================
 async function getStreamsForTitle(
-  { type = 'movie', title, altTitles = [], year = null, imdbId = null, season = null, episode = null },
+  { type = 'movie', title, altTitles = [], year = null, imdbId = null, season = null, episode = null, siteId = null },
   trace = null
 ) {
   const allTargets = [title, ...(altTitles || [])].filter(Boolean);
   if (!allTargets.length) return [];
+  const sites = siteId ? ALL_SITES.filter(site => site.id === siteId) : ALL_SITES;
+  if (!sites.length) return [];
 
   await refreshDomains();
   const queries = buildSearchQueries(title, altTitles);
@@ -1590,7 +1592,7 @@ async function getStreamsForTitle(
     }
   };
 
-  const tsPrimary = await Promise.all(ALL_SITES.map((s) => tsSearch(s, queries[0], 1)));
+  const tsPrimary = await Promise.all(sites.map((s) => tsSearch(s, queries[0], 1)));
   tsPrimary.forEach(addItems);
 
   const scoreAll = () =>
@@ -1612,9 +1614,9 @@ async function getStreamsForTitle(
   if (!ranked.length || ranked[0].score < 85) {
     const extraJobs = [];
     if (queries[1]) {
-      extraJobs.push(...ALL_SITES.map((s) => tsSearch(s, queries[1], 1)));
+      extraJobs.push(...sites.map((s) => tsSearch(s, queries[1], 1)));
     }
-    extraJobs.push(...ALL_SITES.map((s) => wpSearch(s, queries[0])));
+    extraJobs.push(...sites.map((s) => wpSearch(s, queries[0])));
     const extraRes = await Promise.all(extraJobs);
     extraRes.forEach(addItems);
     ranked = scoreAll();

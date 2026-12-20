@@ -85,6 +85,8 @@ async function extendedStreams(type, id, options) {
 
 async function combinedStreams(type, id, original, bridge = bridgeStreams, extended = extendedStreams) {
   if (!['movie', 'series'].includes(type)) return { streams: [] };
+  const numeric = /^(?:tmdb:)?(\d+)$/.exec(id);
+  if (numeric) id = `tmdb:${type}:${numeric[1]}`;
   const key = type + ':' + id;
   let search = searches.get(key);
   if (search && search.expires && search.expires <= Date.now()) {
@@ -105,7 +107,10 @@ async function combinedStreams(type, id, original, bridge = bridgeStreams, exten
     }));
     if (!id.startsWith('vega:')) jobs.push(() => bridge(type, id));
     const extendedIndex = /^(?:tt\d+|tmdb:)/.test(id) ? jobs.length : -1;
-    if (extendedIndex >= 0) jobs.push(() => extended(type, id, { collectWait: 7000 }));
+    // Return as soon as the first provider finds a source. A fixed seven
+    // second collection window often returned [] while the search continued.
+    if (extendedIndex >= 0) jobs.push(() => extended(type, id,
+      { collectWait: 0, firstWait: 33000, grace: 1000 }));
     if (searches.size >= 300) searches.delete(searches.keys().next().value);
     search.extendedIndex = extendedIndex;
     searches.set(key, search);
@@ -121,7 +126,9 @@ async function combinedStreams(type, id, original, bridge = bridgeStreams, exten
   if (!search.expires && !currentStreams(search).streams.length) {
     let timer;
     try {
-      await Promise.race([search.done, search.first, new Promise(resolve => { timer = setTimeout(resolve, 14000); })]);
+      // Nuvio allows 60 seconds for an addon request. Give cold providers time
+      // to yield a first source instead of caching a premature empty response.
+      await Promise.race([search.done, search.first, new Promise(resolve => { timer = setTimeout(resolve, 35000); })]);
     } finally { clearTimeout(timer); }
     if (!search.expires && currentStreams(search).streams.length) await within(search.done, 1200);
   }
@@ -157,7 +164,7 @@ async function mountBridge(req, res, pathname, search, original, getMeta) {
       const hints = { ...(body.behaviorHints || {}) };
       delete hints.configurable;
       delete hints.configurationRequired;
-      return send(200, { ...body, version: '2.170.5', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:'])],
+      return send(200, { ...body, version: '2.170.6', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:', ...'0123456789'])],
         id: 'community.hungrysturdy.cncbridge', name: 'HungrySturdy · 4K HDR',
         description: cleanText(body.description), behaviorHints: hints, logo: undefined, background: undefined });
     }

@@ -51,7 +51,7 @@ const CATALOG_ROWS = [
 
 const manifest = {
   id: 'com.hungrysturdy.hungrysturdy-vegamovies',
-  version: '1.0.13',
+  version: '1.0.14',
   name: 'HungrySturdy',
   description: 'Trending, Bollywood, South, Hollywood, Pure OTT Originals, Modern Anime, K-Drama & Regional Languages for Nuvio/Stremio.',
   logo: 'https://raw.githubusercontent.com/techmind09/nuvio-hungrysturdy/main/WhatsApp%20Image%202026-12-15%20at%201.22.55%20PM.jpeg',
@@ -66,7 +66,7 @@ const manifest = {
     {
       name: 'stream',
       types: ['movie', 'series'],
-      idPrefixes: ['vega:', 'tmdb:', 'tt'],
+      idPrefixes: ['vega:', 'tmdb:', 'tt', ...'0123456789'],
     },
   ],
   catalogs: CATALOG_ROWS.map((row) => ({
@@ -80,7 +80,7 @@ const manifest = {
         ]
       : [{ name: 'skip', isRequired: false }],
   })),
-  idPrefixes: ['vega:', 'tmdb:', 'tt'],
+  idPrefixes: ['vega:', 'tmdb:', 'tt', ...'0123456789'],
 };
 
 module.exports = { manifest, CATALOG_ROWS };

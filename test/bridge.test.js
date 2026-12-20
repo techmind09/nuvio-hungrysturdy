@@ -75,3 +75,15 @@ test('the first response reads sources that arrived after the collection window'
   const result = await combinedStreams('movie', 'tt123456781', empty, empty, extended);
   assert.equal(result.streams[0].url, 'https://example.com/late');
 });
+
+test('numeric catalog IDs search the same TMDB title', async () => {
+  const ids = [];
+  const empty = async () => ({ streams: [] });
+  const extended = async (_type, id) => {
+    ids.push(id);
+    return { streams: [{ url: 'https://example.com/title' }] };
+  };
+  const result = await combinedStreams('movie', 'tmdb:1368337', empty, empty, extended);
+  assert.equal(result.streams.length, 1);
+  assert.equal(ids[0], 'tmdb:movie:1368337');
+});
