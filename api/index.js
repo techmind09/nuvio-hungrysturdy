@@ -1,5 +1,12 @@
 const { manifest } = require('../manifest.js');
-const provider = require('../provider/index.js');
+
+let provider;
+try {
+  provider = require('../providers/index.js');
+} catch {
+  provider = require('../provider/index.js');
+}
+
 const { getCatalog, getMeta, getStreams, debugStreams, getStatus } = provider;
 
 function sendJson(res, status, data, cacheSeconds = 300, isHead = false) {
@@ -58,13 +65,12 @@ module.exports = async function handler(req, res) {
 
   try {
     const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-
     const rawPath = urlObj.searchParams.get('__path') || urlObj.pathname || '/';
+
     let pathname = rawPath.replace(/\/+/g, '/');
     if (pathname.length > 1 && pathname.endsWith('/')) {
       pathname = pathname.slice(0, -1);
     }
-
     if (pathname.startsWith('/manifest.json/')) {
       pathname = pathname.slice('/manifest.json'.length);
     }
@@ -102,7 +108,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, manifest, 3600, isHead);
     }
 
-    // 2. Catalog
+    // 2. Catalog: /catalog/:type/:id.json OR /catalog/:type/:id/:extra.json
     const catalogMatch = /^\/catalog\/([^/]+)\/([^/]+?)(?:\/([^/]+))?\.json$/.exec(pathname);
     if (catalogMatch) {
       const type = safeDecode(catalogMatch[1]);
@@ -125,7 +131,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, result, extra.search ? 120 : 600, isHead);
     }
 
-    // 3. Meta
+    // 3. Meta: /meta/:type/:id.json
     const metaMatch = /^\/meta\/([^/]+)\/(.+)\.json$/.exec(pathname);
     if (metaMatch) {
       const type = safeDecode(metaMatch[1]);
@@ -134,7 +140,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, result, 600, isHead);
     }
 
-    // 4. Stream
+    // 4. Stream: /stream/:type/:id.json
     const streamMatch = /^\/stream\/([^/]+)\/(.+)\.json$/.exec(pathname);
     if (streamMatch) {
       const type = safeDecode(streamMatch[1]);
@@ -143,7 +149,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, result, 180, isHead);
     }
 
-    // 5. Debug
+    // 5. Debug: /debug/:type/:id.json
     const debugMatch = /^\/debug\/([^/]+)\/(.+)\.json$/.exec(pathname);
     if (debugMatch) {
       if (typeof debugStreams !== 'function') {
@@ -173,4 +179,3 @@ module.exports = async function handler(req, res) {
     return sendJson(res, 500, { error: 'Internal Server Error', message: err.message }, 0, isHead);
   }
 };
-
