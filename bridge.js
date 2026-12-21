@@ -10,7 +10,10 @@ function upstreamUrl() {
 }
 
 function cleanText(value) {
-  return typeof value === 'string' ? value.replace(BRAND, 'HungrySturdy').trim() : value;
+  if (typeof value !== 'string' || /^https?:\/\//i.test(value)) return value;
+  return value.replace(BRAND, 'HungrySturdy')
+    .replace(/(?:[·•—–-]\s*)?(?:(?:developed|created|maintained)\s+by\s+|by\s+)?@?Nivin[\s_-]*CNC\b/gi, '')
+    .replace(/[ \t]{2,}/g, ' ').trim();
 }
 
 function isDonation(stream) {
@@ -20,7 +23,17 @@ function isDonation(stream) {
 
 function cleanStream(stream) {
   const copy = { ...stream };
-  for (const key of ['name', 'title', 'description']) if (key in copy) copy[key] = cleanText(copy[key]);
+  for (const key of ['name', 'title', 'description', 'source']) if (key in copy) copy[key] = cleanText(copy[key]);
+  return copy;
+}
+
+function cleanMeta(meta) {
+  if (!meta || typeof meta !== 'object') return meta;
+  const copy = { ...meta };
+  for (const key of ['name', 'title', 'description', 'overview']) {
+    if (key in copy) copy[key] = cleanText(copy[key]);
+  }
+  if (Array.isArray(copy.videos)) copy.videos = copy.videos.map(cleanMeta);
   return copy;
 }
 
@@ -47,7 +60,7 @@ function mergeStreams(results) {
       const key = JSON.stringify([target, stream.behaviorHints?.proxyHeaders || null]);
       if (seen.has(key)) continue;
       seen.add(key);
-      streams.push(stream);
+      streams.push(cleanStream(stream));
     }
   }
   return { streams };
@@ -164,10 +177,12 @@ async function mountBridge(req, res, pathname, search, original, getMeta) {
       const hints = { ...(body.behaviorHints || {}) };
       delete hints.configurable;
       delete hints.configurationRequired;
-      return send(200, { ...body, version: '2.170.7', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:', ...'0123456789'])],
+      return send(200, { ...body, version: '2.170.8', idPrefixes: [...new Set([...(body.idPrefixes || []), 'vega:', ...'0123456789'])],
         id: 'community.hungrysturdy.cncbridge', name: 'HungrySturdy · 4K HDR',
-        description: cleanText(body.description), behaviorHints: hints, logo: undefined, background: undefined });
+        description: 'HungrySturdy 4K HDR streams for movies and series.', behaviorHints: hints,
+        logo: undefined, background: undefined, contactEmail: undefined, author: undefined });
     }
+    if (body.meta) body.meta = cleanMeta(body.meta);
     if (Array.isArray(body.streams)) body.streams = body.streams.filter(s => s && !isDonation(s)).map(cleanStream);
     return send(200, body);
   } catch { return send(502, { error: 'Bridge upstream unavailable' }); }

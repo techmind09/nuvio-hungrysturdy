@@ -13,6 +13,22 @@ test('bridge removes donation cards and rebrands labels without changing playbac
   assert.deepEqual(clean.behaviorHints, stream.behaviorHints);
 });
 
+test('developer attribution is removed from displayed stream labels', async () => {
+  const stream = { name: 'CNCVerse Bridge · 4K HDR Movies',
+    description: 'Movie · Developed by NivinCNC', source: 'Nivin CNC',
+    url: 'https://example.com/NivinCNC/video', behaviorHints: { proxyHeaders: { request: { Referer: 'https://example.com' } } } };
+  const clean = cleanStream(stream);
+  assert.equal(clean.name, 'HungrySturdy');
+  assert.equal(clean.description, 'Movie');
+  assert.equal(clean.source, '');
+  assert.equal(clean.url, stream.url);
+  assert.deepEqual(clean.behaviorHints, stream.behaviorHints);
+  const empty = async () => ({ streams: [] });
+  const result = await combinedStreams('movie', 'tt123456782', empty,
+    async () => ({ streams: [stream] }), empty);
+  assert.deepEqual(result.streams, [clean]);
+});
+
 test('bridge accepts only the configured HTTPS upstream', () => {
   const saved = process.env.CNCVERSE_BRIDGE_MANIFEST_URL;
   try {
