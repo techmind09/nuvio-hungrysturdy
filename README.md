@@ -10,7 +10,21 @@ HungrySturdy brings movie and series discovery into Nuvio and Stremio, with cata
 
 Copy one complete URL below. Each address has its own copy button.
 
-### Render — current deployment
+### Railway — PC and mobile
+
+**HungrySturdy catalogs and streams**
+
+```text
+https://nuvio-hungrysturdy-production.up.railway.app/manifest.json
+```
+
+**HungrySturdy · 4K HDR bridge**
+
+```text
+https://nuvio-hungrysturdy-production.up.railway.app/bridge/manifest.json
+```
+
+### Render — previous deployment
 
 ```text
 https://nuvio-hungrysturdy.onrender.com/manifest.json
@@ -22,14 +36,14 @@ https://nuvio-hungrysturdy.onrender.com/manifest.json
 https://hungrysturdy-vegamovies.vercel.app/manifest.json
 ```
 
-The original Vercel address is preserved. It was paused after the hosting account exceeded its CPU allowance on December 19, 2026; use Render while that pause remains in effect. Render's free instance can sleep when idle, so the first request may take longer.
+The original Vercel address is preserved. It was paused after the hosting account exceeded its CPU allowance on December 19, 2026; use Railway while that pause remains in effect. Render may suspend the previous deployment when its monthly bandwidth allowance is exhausted.
 
 ## Make yourself at home
 
 ### Nuvio
 
 1. Open **Settings → Media → Addons**.
-2. Paste the Render manifest URL into **Addon URL**.
+2. Paste either Railway manifest URL above into **Addon URL**. Install both if you want both entries.
 3. Select **Install Addon** and check that **HungrySturdy** is active.
 4. Return to Home to browse its catalogs.
 
@@ -102,7 +116,7 @@ Choose [HungrySturdy Streams or HungrySturdy Providers](./nuvio-providers/CLIENT
 
 ## HungrySturdy · 4K HDR
 
-Install `https://nuvio-hungrysturdy.onrender.com/bridge/manifest.json` in Nuvio or Stremio for the separate 4K HDR bridge on PC and mobile. The bridge forwards stream, metadata and subtitle requests, removes donation cards and replaces the CNCVerse Bridge display label. Playback URLs and headers stay unchanged.
+Install `https://nuvio-hungrysturdy-production.up.railway.app/bridge/manifest.json` in Nuvio or Stremio for the separate 4K HDR bridge on PC and mobile. The bridge forwards stream, metadata and subtitle requests, removes donation cards and replaces the CNCVerse Bridge display label. Playback URLs and headers stay unchanged.
 
 Both the main addon and the 4K HDR bridge now include original HungrySturdy and bridge stream results for supported movie and series IDs. Duplicate playback links with identical headers are removed. Catalogs remain on the main addon.
 
